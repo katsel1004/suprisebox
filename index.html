@@ -1,0 +1,3237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>용수철 깜짝 상자: 역학과 에너지 단진동 시뮬레이션</title>
+
+    <!-- Tailwind CSS (온라인 환경에서 보조 유틸리티 제공; 오프라인에서도 핵심 레이아웃 CSS로 정상 동작) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- KaTeX (수식 및 물리량 단위 렌더링; 로드 실패 시 안전하게 HTML 폴백 표시) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+
+    <!-- Pretendard / Inter 웹폰트 (실패 시 시스템 산세리프 폰트로 자동 전환) -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap">
+
+    <style>
+        /* =====================================================================
+           전역 디자인 토큰 및 오프라인 안전 레이아웃 스타일
+           (Tailwind 클래스와 충돌하지 않도록 ssb-* 접두어 사용)
+           ===================================================================== */
+        :root {
+            --bg-page: #faf8f3;
+            --bg-card: #ffffff;
+            --bg-subtle: #f4f2ec;
+            --border-soft: #e4e0d5;
+            --border-strong: #cfc9ba;
+            --text-main: #1f2937;
+            --text-sub: #4b5563;
+            --text-muted: #6b7280;
+            --c-disp: #2563eb;    /* 변위: 파란색 */
+            --c-vel: #16a34a;     /* 속도: 초록색 */
+            --c-acc: #ea580c;     /* 가속도: 주황색 */
+            --c-force: #dc2626;   /* 복원력: 빨간색 */
+            --c-us: #7c3aed;      /* 탄성 퍼텐셜 에너지: 보라색 */
+            --c-k: #0d9488;       /* 운동 에너지: 청록색 */
+            --c-e: #1e293b;       /* 전체 역학적 에너지: 짙은 회색 */
+            --c-ug: #0284c7;      /* 분리 후 중력 퍼텐셜 에너지: 하늘색 */
+            --radius-lg: 18px;
+            --radius-md: 12px;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+            background: var(--bg-page);
+            color: var(--text-main);
+            line-height: 1.5;
+            overflow-x: hidden;
+        }
+
+        .ssb-container {
+            width: 100%;
+            max-width: 1440px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        @media (min-width: 768px) {
+            .ssb-container { padding: 20px 24px; }
+        }
+
+        .ssb-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-soft);
+            border-radius: var(--radius-lg);
+            box-shadow: 0 2px 10px rgba(31, 41, 55, 0.04);
+        }
+
+        /* 반응형 메인 3열 그리드 (넓은 화면 3열, 태블릿 2열, 모바일 1열) */
+        .ssb-main-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+
+        @media (min-width: 768px) {
+            .ssb-main-grid {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+            }
+            .ssb-panel-rt {
+                grid-column: 1 / -1;
+            }
+        }
+
+        @media (min-width: 1200px) {
+            .ssb-main-grid {
+                grid-template-columns: minmax(310px, 340px) minmax(0, 1fr) minmax(265px, 300px);
+                align-items: stretch;
+            }
+            .ssb-panel-rt {
+                grid-column: auto;
+            }
+        }
+
+        /* 터치 조작 최적화 버튼 기본값 (최소 높이 44px) */
+        .ssb-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 44px;
+            padding: 8px 14px;
+            border-radius: var(--radius-md);
+            font-size: 0.9rem;
+            font-weight: 700;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: background-color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .ssb-btn:active:not(:disabled) {
+            transform: scale(0.98);
+        }
+
+        .ssb-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .ssb-btn:focus-visible,
+        input:focus-visible,
+        textarea:focus-visible,
+        select:focus-visible {
+            outline: 3px solid rgba(37, 99, 235, 0.45);
+            outline-offset: 2px;
+        }
+
+        .ssb-btn-primary { background: #2563eb; color: #fff; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28); }
+        .ssb-btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+
+        .ssb-btn-pause { background: #ea580c; color: #fff; box-shadow: 0 2px 6px rgba(234, 88, 12, 0.28); }
+        .ssb-btn-pause:hover:not(:disabled) { background: #c2410c; }
+
+        .ssb-btn-secondary { background: #f3f4f6; color: #1f2937; border-color: #d1d5db; }
+        .ssb-btn-secondary:hover:not(:disabled) { background: #e5e7eb; }
+
+        .ssb-btn-emerald { background: #059669; color: #fff; }
+        .ssb-btn-emerald:hover:not(:disabled) { background: #047857; }
+
+        .ssb-btn-danger-ghost { background: #fff; color: #b91c1c; border-color: #fecaca; }
+        .ssb-btn-danger-ghost:hover:not(:disabled) { background: #fef2f2; }
+
+        .ssb-btn-sm {
+            min-height: 36px;
+            padding: 4px 10px;
+            font-size: 0.78rem;
+            border-radius: 9px;
+        }
+
+        /* 용수철 선택 카드 */
+        .spring-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            width: 100%;
+            min-height: 106px;
+            padding: 10px 6px;
+            background: #fafaf8;
+            border: 2px solid var(--border-soft);
+            border-radius: 14px;
+            cursor: pointer;
+            transition: all 0.16s ease;
+            text-align: center;
+        }
+
+        .spring-card:hover:not(:disabled) {
+            border-color: #93c5fd;
+            background: #f8fbff;
+        }
+
+        .spring-card.active-A { border-color: #0284c7; background: #f0f9ff; box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14); }
+        .spring-card.active-B { border-color: #2563eb; background: #eff6ff; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16); }
+        .spring-card.active-C { border-color: #7c3aed; background: #f5f3ff; box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16); }
+        .spring-card:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        /* 세그먼트 버튼 (조건 고정, 운동 모드, 배속) */
+        .seg-btn {
+            min-height: 38px;
+            padding: 5px 8px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            border-radius: 10px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            color: #374151;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+
+        .seg-btn:hover:not(:disabled) { background: #f3f4f6; }
+        .seg-btn.active {
+            background: #1e293b;
+            color: #ffffff;
+            border-color: #1e293b;
+        }
+        .seg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        /* 조건 슬라이더 */
+        .param-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            outline: none;
+            cursor: pointer;
+        }
+        .param-slider:disabled { opacity: 0.45; cursor: not-allowed; }
+        .param-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 3px solid #fff;
+            box-shadow: 0 1px 5px rgba(15, 23, 42, 0.25);
+        }
+        .param-slider::-moz-range-thumb {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 3px solid #fff;
+            box-shadow: 0 1px 5px rgba(15, 23, 42, 0.25);
+        }
+        .param-slider.slider-m::-webkit-slider-thumb { background: #0d9488; }
+        .param-slider.slider-m::-moz-range-thumb { background: #0d9488; }
+        .param-slider.slider-a::-webkit-slider-thumb { background: #7c3aed; }
+        .param-slider.slider-a::-moz-range-thumb { background: #7c3aed; }
+        .param-slider.slider-b::-webkit-slider-thumb { background: #ea580c; }
+        .param-slider.slider-b::-moz-range-thumb { background: #ea580c; }
+
+        /* 시뮬레이션 시간 탐색 슬라이더 */
+        .time-slider-track {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 10px;
+            border-radius: 999px;
+            background: #cbd5e1;
+            outline: none;
+            cursor: pointer;
+            touch-action: pan-x;
+        }
+        .time-slider-track::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.32);
+            cursor: grab;
+            transition: transform 0.1s ease;
+        }
+        .time-slider-track::-webkit-slider-thumb:active { cursor: grabbing; transform: scale(1.12); }
+        .time-slider-track::-moz-range-thumb {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.32);
+            cursor: grab;
+        }
+
+        /* 캔버스 컨테이너 */
+        .sim-canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 390px;
+            background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 58%, #f1efe9 100%);
+            border-radius: 16px 16px 0 0;
+            overflow: hidden;
+        }
+
+        @media (min-width: 1200px) {
+            .sim-canvas-wrap {
+                height: 430px;
+            }
+        }
+
+        .sim-canvas-wrap canvas,
+        .chart-canvas-wrap canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .chart-canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 300px;
+            background: #ffffff;
+            border: 1px solid var(--border-soft);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        /* KaTeX 가독성 및 색상 상속 */
+        .katex {
+            color: inherit;
+            font-size: 1.0em;
+        }
+        .katex-display {
+            margin: 0.35em 0 !important;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+        .rt-card-val {
+            min-height: 1.85rem;
+            display: flex;
+            align-items: center;
+            font-variant-numeric: tabular-nums;
+            overflow-x: auto;
+        }
+        .rt-card-val .katex { font-size: 1.08em; }
+
+        /* 그래프 탭 */
+        .graph-tab {
+            min-height: 38px;
+            padding: 6px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border-soft);
+            background: #faf9f6;
+            color: #374151;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.14s ease;
+        }
+        .graph-tab:hover { background: #f1f5f9; }
+        .graph-tab.active {
+            background: #1e293b;
+            color: #ffffff;
+            border-color: #1e293b;
+        }
+
+        /* 실시간 물리량 카드 그리드 */
+        .rt-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        @media (min-width: 768px) and (max-width: 1199px) {
+            .rt-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+            .rt-span-full {
+                grid-column: span 2 / span 2;
+            }
+        }
+        @media (max-width: 767px), (min-width: 1200px) {
+            .rt-span-full {
+                grid-column: 1 / -1;
+            }
+        }
+
+        /* 비교표 */
+        .ssb-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.84rem;
+        }
+        .ssb-table th,
+        .ssb-table td {
+            padding: 10px 8px;
+            border-bottom: 1px solid #ece8de;
+            white-space: nowrap;
+        }
+        .ssb-table th {
+            background: #f8f6f0;
+            color: #4b5563;
+            font-weight: 700;
+        }
+        .ssb-table tr.primary-row {
+            background: #fefce8;
+        }
+
+        /* Y축 회전 라벨 */
+        .chart-y-label {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #334155;
+            min-width: 28px;
+            padding: 4px 0;
+        }
+
+        /* 토스트 알림 */
+        #toast-box {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(16px);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 9999;
+            padding: 11px 18px;
+            border-radius: 999px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            background: #1e293b;
+            color: #ffffff;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+            transition: opacity 0.22s ease, transform 0.22s ease;
+            max-width: 92vw;
+            text-align: center;
+        }
+        #toast-box.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+        #toast-box.error { background: #b91c1c; }
+        #toast-box.success { background: #047857; }
+    </style>
+</head>
+<body>
+    <div class="ssb-container flex flex-col gap-4">
+
+        <!-- =================================================================
+             1. 상단 헤더 영역
+             ================================================================= -->
+        <header class="ssb-card p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                        고등학교 물리 · 역학과 에너지 (단진동 도입)
+                    </span>
+                    <span id="offline-indicator" class="hidden inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+                        오프라인 수식 표시 모드
+                    </span>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+                    용수철 깜짝 상자
+                </h1>
+                <p class="text-sm sm:text-base font-semibold text-blue-700">
+                    “인형을 더 빠르게 나오게 하려면 어떤 용수철을 사용해야 할까?”
+                </p>
+                <p class="text-xs sm:text-sm text-slate-600">
+                    용수철의 종류뿐 아니라 인형의 질량(<span class="math-inline" data-tex="m">m</span>)과 용수철의 압축 거리(<span class="math-inline" data-tex="A">A</span>)도 함께 고려해 보세요.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" id="btn-toggle-formula" class="ssb-btn ssb-btn-secondary ssb-btn-sm" aria-expanded="false" aria-controls="formula-sheet">
+                    핵심 공식 보기
+                </button>
+                <button type="button" id="btn-reset-cond" class="ssb-btn ssb-btn-secondary ssb-btn-sm">
+                    조건 초기화
+                </button>
+            </div>
+        </header>
+
+        <!-- 접이식 핵심 공식 요약 카드 -->
+        <section id="formula-sheet" class="ssb-card p-4 hidden bg-slate-50/70" aria-label="핵심 물리 관계식">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                <div class="bg-white rounded-xl p-3 border border-slate-200">
+                    <div class="text-xs font-bold text-red-700 mb-1">훅의 법칙 (복원력)</div>
+                    <div class="math-display" data-tex="F = -kx">F = -kx</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 border border-slate-200">
+                    <div class="text-xs font-bold text-orange-700 mb-1">가속도와 변위</div>
+                    <div class="math-display" data-tex="a = -\frac{k}{m}x = -\omega^2 x">a = -(k/m)x = -ω²x</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 border border-slate-200">
+                    <div class="text-xs font-bold text-green-700 mb-1">각진동수 · 주기</div>
+                    <div class="math-display" data-tex="\omega = \sqrt{\frac{k}{m}},\;\; T = 2\pi\sqrt{\frac{m}{k}}">ω = √(k/m), T = 2π√(m/k)</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 border border-slate-200">
+                    <div class="text-xs font-bold text-purple-700 mb-1">에너지 전환 (이상적)</div>
+                    <div class="math-display" data-tex="E = \frac{1}{2}kx^2 + \frac{1}{2}mv^2 = \frac{1}{2}kA^2">E = ½kx² + ½mv² = ½kA²</div>
+                </div>
+            </div>
+            <p class="text-xs text-slate-600 mt-2">
+                기준점(<span class="math-inline" data-tex="x = 0">x = 0</span>)은 용수철의 자연 길이(평형 위치)이며 압축 방향을 음의 방향(<span class="math-inline" data-tex="x = -A">x = -A</span>)으로 둡니다.
+                깜짝 상자 구조상 용수철이 인형을 당기지 못하므로 평형 위치(<span class="math-inline" data-tex="x = 0">x = 0</span>)에서 분리되며 이후 <span class="math-inline" data-tex="g = 9.8\,\mathrm{m/s^2}">g = 9.8 m/s²</span>의 중력을 받아 연직 운동을 합니다.
+            </p>
+        </section>
+
+        <!-- 전역 예외 / 런타임 안내 영역 -->
+        <div id="global-error-banner" role="alert" aria-live="polite" class="hidden rounded-xl bg-red-50 border border-red-200 text-red-800 px-4 py-3 text-sm font-semibold"></div>
+
+        <!-- =================================================================
+             2. 메인 3열 영역 (조건 설정 | 시뮬레이션 + 시간 슬라이더 | 실시간 물리량)
+             ================================================================= -->
+        <main class="ssb-main-grid">
+
+            <!-- 2-1. 왼쪽 패널: 조건 설정 -->
+            <section class="ssb-card p-5 flex flex-col gap-4" aria-label="실험 조건 설정 패널">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-extrabold text-slate-900">조건 설정</h2>
+                    <span id="lock-status-pill" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                        실행 중 잠김
+                    </span>
+                </div>
+
+                <!-- 용수철 선택 카드 3종 (A, B, C) -->
+                <div>
+                    <div class="text-xs font-bold text-slate-600 mb-2">용수철 선택</div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" id="spring-btn-A" class="spring-card" data-spring="A" data-k="20" aria-pressed="false">
+                            <svg width="56" height="28" viewBox="0 0 56 28" aria-hidden="true">
+                                <path d="M4 14 L10 5 L19 23 L28 5 L37 23 L46 5 L52 14" fill="none" stroke="#0284c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span class="text-sm font-extrabold text-slate-800">용수철 A</span>
+                            <span class="text-xs font-bold text-sky-700 math-inline" data-tex="20\,\mathrm{N/m}">20 N/m</span>
+                            <span class="text-[11px] text-slate-500">부드러움</span>
+                        </button>
+                        <button type="button" id="spring-btn-B" class="spring-card active-B" data-spring="B" data-k="50" aria-pressed="true">
+                            <svg width="56" height="28" viewBox="0 0 56 28" aria-hidden="true">
+                                <path d="M4 14 L8 5 L14 23 L20 5 L26 23 L32 5 L38 23 L44 5 L50 23 L52 14" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span class="text-sm font-extrabold text-slate-800">용수철 B</span>
+                            <span class="text-xs font-bold text-blue-700 math-inline" data-tex="50\,\mathrm{N/m}">50 N/m</span>
+                            <span class="text-[11px] text-slate-500">보통</span>
+                        </button>
+                        <button type="button" id="spring-btn-C" class="spring-card" data-spring="C" data-k="100" aria-pressed="false">
+                            <svg width="56" height="28" viewBox="0 0 56 28" aria-hidden="true">
+                                <path d="M4 14 L7 5 L11 23 L15 5 L19 23 L23 5 L27 23 L31 5 L35 23 L39 5 L43 23 L47 5 L50 23 L52 14" fill="none" stroke="#7c3aed" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span class="text-sm font-extrabold text-slate-800">용수철 C</span>
+                            <span class="text-xs font-bold text-purple-700 math-inline" data-tex="100\,\mathrm{N/m}">100 N/m</span>
+                            <span class="text-[11px] text-slate-500">단단함</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 조건 고정 옵션 -->
+                <div>
+                    <div class="text-xs font-bold text-slate-600 mb-1.5">조건 고정 옵션</div>
+                    <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="조건 고정 모드 선택">
+                        <button type="button" id="lock-compress" class="seg-btn active" data-lock="compress">압축 거리</button>
+                        <button type="button" id="lock-force" class="seg-btn" data-lock="force">압축력</button>
+                        <button type="button" id="lock-energy" class="seg-btn" data-lock="energy">저장 에너지</button>
+                    </div>
+                </div>
+
+                <!-- 슬라이더 목록 -->
+                <div class="flex flex-col gap-3.5">
+                    <!-- 용수철 상수 k -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="slider-k" class="text-sm font-bold text-slate-700">
+                                용수철 상수 <span class="math-inline" data-tex="k">k</span>
+                            </label>
+                            <span id="val-k" class="text-sm font-bold text-blue-700 math-inline" data-tex="50\,\mathrm{N/m}">50 N/m</span>
+                        </div>
+                        <input type="range" id="slider-k" class="param-slider" min="10" max="150" step="5" value="50" aria-label="용수철 상수 k">
+                        <div class="flex justify-between text-[11px] text-slate-500 mt-0.5">
+                            <span class="math-inline" data-tex="10\,\mathrm{N/m}">10 N/m</span>
+                            <span class="math-inline" data-tex="150\,\mathrm{N/m}">150 N/m</span>
+                        </div>
+                    </div>
+
+                    <!-- 인형 질량 m -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="slider-m" class="text-sm font-bold text-slate-700">
+                                인형의 질량 <span class="math-inline" data-tex="m">m</span>
+                            </label>
+                            <span id="val-m" class="text-sm font-bold text-teal-700 math-inline" data-tex="0.30\,\mathrm{kg}">0.30 kg</span>
+                        </div>
+                        <input type="range" id="slider-m" class="param-slider slider-m" min="0.10" max="1.00" step="0.05" value="0.30" aria-label="인형의 질량 m">
+                        <div class="flex justify-between text-[11px] text-slate-500 mt-0.5">
+                            <span class="math-inline" data-tex="0.10\,\mathrm{kg}">0.10 kg</span>
+                            <span class="math-inline" data-tex="1.00\,\mathrm{kg}">1.00 kg</span>
+                        </div>
+                    </div>
+
+                    <!-- 고정 압축력 입력 (force 모드에서만 표시) -->
+                    <div id="group-force" class="hidden bg-red-50/70 border border-red-100 rounded-xl p-2.5">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="slider-force" class="text-xs font-bold text-red-800">
+                                고정 압축력 <span class="math-inline" data-tex="F_{\mathrm{push}}">F_push</span>
+                            </label>
+                            <span id="val-force" class="text-xs font-bold text-red-700 math-inline" data-tex="7.50\,\mathrm{N}">7.50 N</span>
+                        </div>
+                        <input type="range" id="slider-force" class="param-slider" min="1.0" max="25.0" step="0.5" value="7.5" aria-label="고정 압축력">
+                        <div class="text-[11px] text-red-700/80 mt-1">
+                            자동 계산: <span class="math-inline" data-tex="A = F_{\mathrm{push}}/k">A = F_push/k</span>
+                        </div>
+                    </div>
+
+                    <!-- 고정 저장 에너지 입력 (energy 모드에서만 표시) -->
+                    <div id="group-energy" class="hidden bg-purple-50/70 border border-purple-100 rounded-xl p-2.5">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="slider-energy" class="text-xs font-bold text-purple-800">
+                                고정 에너지 <span class="math-inline" data-tex="E_0">E_0</span>
+                            </label>
+                            <span id="val-energy" class="text-xs font-bold text-purple-700 math-inline" data-tex="0.56\,\mathrm{J}">0.56 J</span>
+                        </div>
+                        <input type="range" id="slider-energy" class="param-slider slider-a" min="0.05" max="3.00" step="0.01" value="0.56" aria-label="고정 저장 에너지">
+                        <div class="text-[11px] text-purple-700/80 mt-1">
+                            자동 계산: <span class="math-inline" data-tex="A = \sqrt{2E_0/k}">A = √(2E_0/k)</span>
+                        </div>
+                    </div>
+
+                    <!-- 압축 거리 A -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="slider-A" class="text-sm font-bold text-slate-700">
+                                압축 거리 <span class="math-inline" data-tex="A">A</span>
+                                <span id="row-A-calc" class="hidden text-[11px] font-semibold text-purple-700 ml-1">(자동)</span>
+                            </label>
+                            <span id="val-A" class="text-sm font-bold text-purple-700 math-inline" data-tex="0.15\,\mathrm{m}">0.15 m</span>
+                        </div>
+                        <input type="range" id="slider-A" class="param-slider slider-a" min="0.05" max="0.30" step="0.01" value="0.15" aria-label="압축 거리 A">
+                        <div class="flex justify-between text-[11px] text-slate-500 mt-0.5">
+                            <span class="math-inline" data-tex="0.05\,\mathrm{m}">0.05 m</span>
+                            <span class="math-inline" data-tex="0.30\,\mathrm{m}">0.30 m</span>
+                        </div>
+                    </div>
+
+                    <!-- 운동 모드 및 감쇠 계수 b -->
+                    <div class="pt-2 border-t border-slate-200/80">
+                        <div class="grid grid-cols-2 gap-1.5 mb-2" role="group" aria-label="마찰 감쇠 모드 선택">
+                            <button type="button" id="mode-ideal" class="seg-btn active" data-mode="ideal">이상적 운동</button>
+                            <button type="button" id="mode-damped" class="seg-btn" data-mode="damped">감쇠 운동 (확장)</button>
+                        </div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="slider-b" class="text-xs font-bold text-slate-600">
+                                감쇠 계수 <span class="math-inline" data-tex="b">b</span>
+                                <span id="b-status-tag" class="text-[11px] font-normal text-slate-400">(비활성)</span>
+                            </label>
+                            <span id="val-b" class="text-xs font-bold text-orange-700 math-inline" data-tex="0.00\,\mathrm{N\cdot s/m}">0.00 N·s/m</span>
+                        </div>
+                        <input type="range" id="slider-b" class="param-slider slider-b" min="0.00" max="1.00" step="0.05" value="0.00" disabled aria-label="감쇠 계수 b">
+                    </div>
+                </div>
+
+                <!-- 범위 예외 안내 -->
+                <div id="validation-alert" role="alert" aria-live="polite" class="hidden rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700"></div>
+
+                <!-- 동적 KaTeX 이론 계산 과정 미리보기 -->
+                <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 mt-auto">
+                    <div class="text-xs font-extrabold text-slate-700 mb-1.5 flex items-center justify-between">
+                        <span>이론 예측값 (이상적 기준)</span>
+                        <span class="text-[11px] font-medium text-slate-500">자동 계산</span>
+                    </div>
+                    <div id="calc-preview" class="text-[12px] text-slate-700 space-y-1"></div>
+                </div>
+            </section>
+
+            <!-- 2-2. 중앙 패널: 시뮬레이션 캔버스 + 시간 슬라이더 + 제어 바 -->
+            <section class="ssb-card overflow-hidden flex flex-col" aria-label="용수철 깜짝 상자 시뮬레이션">
+                <!-- 캔버스 영역 -->
+                <div id="sim-canvas-wrap" class="sim-canvas-wrap">
+                    <canvas id="sim-canvas" aria-label="용수철 깜짝 상자 애니메이션 캔버스"></canvas>
+
+                    <!-- 벡터 범례 (색상 + 기호) -->
+                    <div class="absolute top-3 left-3 bg-white/92 border border-slate-200/80 shadow-sm rounded-xl px-2.5 py-2 text-xs space-y-1 pointer-events-none">
+                        <div class="flex items-center gap-1.5 font-semibold text-slate-700">
+                            <span class="w-3.5 h-1.5 rounded-full bg-red-600 inline-block"></span>
+                            <span>복원력</span>
+                            <span class="text-red-600 math-inline" data-tex="\vec{F}">F</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 font-semibold text-slate-700">
+                            <span class="w-3.5 h-1.5 rounded-full bg-orange-600 inline-block"></span>
+                            <span>가속도</span>
+                            <span class="text-orange-600 math-inline" data-tex="\vec{a}">a</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 font-semibold text-slate-700">
+                            <span class="w-3.5 h-1.5 rounded-full bg-green-600 inline-block"></span>
+                            <span>속도</span>
+                            <span class="text-green-600 math-inline" data-tex="\vec{v}">v</span>
+                        </div>
+                    </div>
+
+                    <!-- 애니메이션 상태 배지 -->
+                    <div id="sim-status-badge" aria-live="polite" class="absolute top-3 right-3 px-3 py-1.5 rounded-full text-xs font-extrabold bg-white/92 border border-slate-200 text-slate-700 shadow-sm pointer-events-none">
+                        준비 완료
+                    </div>
+
+                    <!-- 자동 카메라 추적 표시 -->
+                    <div id="camera-badge" class="hidden absolute bottom-2.5 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800/80 text-white pointer-events-none">
+                        자동 높이 추적 중
+                    </div>
+
+                    <!-- 화살표 시각화 배율 안내 -->
+                    <div class="absolute bottom-2.5 left-3 px-2 py-0.5 rounded-md text-[10px] font-medium bg-white/80 text-slate-500 border border-slate-200/70 pointer-events-none">
+                        화살표 길이: 크기 비례(시각화 배율 적용)
+                    </div>
+                </div>
+
+                <!-- 시간 탐색 슬라이더 바 (시뮬레이션 화면 바로 아래) -->
+                <div class="px-4 py-3 bg-[#f7f5ef] border-t border-slate-200">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div class="flex items-center gap-2">
+                            <label for="time-slider" class="text-xs font-extrabold text-slate-800">
+                                시간 <span class="math-inline" data-tex="t">t</span> 탐색
+                            </label>
+                            <span id="time-phase-badge" aria-live="polite" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
+                                준비
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs font-bold">
+                            <span id="time-slider-val" class="text-blue-700 math-inline" data-tex="0.00\,\mathrm{s}">0.00 s</span>
+                            <span class="text-slate-400">/</span>
+                            <span id="time-slider-max" class="text-slate-600 math-inline" data-tex="0.52\,\mathrm{s}">0.52 s</span>
+                        </div>
+                    </div>
+
+                    <!-- 슬라이더 트랙 + 분리 시점 녹색 기준 눈금 -->
+                    <div class="relative flex items-center h-7">
+                        <input type="range" id="time-slider" class="time-slider-track" min="0" max="0.517" step="0.001" value="0" aria-label="시뮬레이션 시간 조절 슬라이더">
+                        <div id="release-tick" title="용수철 분리 시점" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-1.5 h-5 bg-emerald-600 border border-white rounded-full pointer-events-none shadow"></div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+                        <div class="flex items-center gap-3 text-[11px] text-slate-600">
+                            <span class="math-inline" data-tex="0.00\,\mathrm{s}">0.00 s</span>
+                            <span id="release-label-wrap" class="inline-flex items-center gap-1 font-bold text-emerald-700">
+                                <span class="w-2 h-2 rounded-full bg-emerald-600 inline-block"></span>
+                                분리 <span id="time-slider-release" class="math-inline" data-tex="t = 0.12\,\mathrm{s}">t = 0.12 s</span>
+                            </span>
+                            <span id="time-slider-max-label" class="math-inline" data-tex="0.52\,\mathrm{s}">0.52 s</span>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <button type="button" id="btn-step-back" class="ssb-btn ssb-btn-secondary ssb-btn-sm" title="0.01초 이전" aria-label="0.01초 이전">−0.01s</button>
+                            <button type="button" id="btn-step-release" class="ssb-btn ssb-btn-secondary ssb-btn-sm text-emerald-700 border-emerald-200 bg-emerald-50" title="분리 순간으로 이동">분리 순간</button>
+                            <button type="button" id="btn-step-fwd" class="ssb-btn ssb-btn-secondary ssb-btn-sm" title="0.01초 다음" aria-label="0.01초 다음">+0.01s</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 조작 버튼 바 (캔버스 외부 하단 배치) -->
+                <div class="p-4 bg-white border-t border-slate-200 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-center gap-2">
+                        <button type="button" id="btn-play" class="ssb-btn ssb-btn-primary min-w-[126px]">상자 열기</button>
+                        <button type="button" id="btn-restart" class="ssb-btn ssb-btn-secondary">처음부터</button>
+                        <button type="button" id="btn-save-exp" class="ssb-btn ssb-btn-emerald">실험 결과 저장</button>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="flex items-center gap-1.5" role="group" aria-label="재생 배속 선택">
+                            <span class="font-bold text-slate-600 mr-1">재생 속도</span>
+                            <button type="button" id="speed-025" class="seg-btn active px-2.5 min-h-[34px]" data-speed="0.25">0.25×</button>
+                            <button type="button" id="speed-05" class="seg-btn px-2.5 min-h-[34px]" data-speed="0.5">0.5×</button>
+                            <button type="button" id="speed-1" class="seg-btn px-2.5 min-h-[34px]" data-speed="1">1×</button>
+                        </div>
+                        <span class="text-[11px] text-slate-500">단축키: Space 실행/정지 · R 처음부터 · ←/→ 탐색</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2-3. 오른쪽 패널: 실시간 물리량 (KaTeX 수치+단위) -->
+            <section class="ssb-card ssb-panel-rt p-5 flex flex-col gap-3" aria-label="실시간 물리량">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-lg font-extrabold text-slate-900">실시간 물리량</h2>
+                    <span id="rt-time" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-sm font-bold math-inline" data-tex="t = 0.00\,\mathrm{s}">t = 0.00 s</span>
+                </div>
+
+                <div class="rt-grid">
+                    <!-- 변위 x -->
+                    <div class="bg-blue-50/60 border border-blue-100 rounded-xl p-3">
+                        <div class="text-xs font-bold text-blue-800 mb-0.5">변위 <span class="math-inline" data-tex="x">x</span></div>
+                        <div id="rt-x" class="rt-card-val font-extrabold text-blue-700 math-inline" data-tex="-0.15\,\mathrm{m}">-0.15 m</div>
+                    </div>
+                    <!-- 속도 v -->
+                    <div class="bg-green-50/60 border border-green-100 rounded-xl p-3">
+                        <div class="text-xs font-bold text-green-800 mb-0.5">속도 <span class="math-inline" data-tex="v">v</span></div>
+                        <div id="rt-v" class="rt-card-val font-extrabold text-green-700 math-inline" data-tex="0.00\,\mathrm{m/s}">0.00 m/s</div>
+                    </div>
+                    <!-- 가속도 a -->
+                    <div class="bg-orange-50/60 border border-orange-100 rounded-xl p-3">
+                        <div class="text-xs font-bold text-orange-800 mb-0.5">가속도 <span class="math-inline" data-tex="a">a</span></div>
+                        <div id="rt-a" class="rt-card-val font-extrabold text-orange-700 math-inline" data-tex="25.00\,\mathrm{m/s^2}">25.00 m/s²</div>
+                    </div>
+                    <!-- 복원력 F -->
+                    <div class="bg-red-50/60 border border-red-100 rounded-xl p-3">
+                        <div class="text-xs font-bold text-red-800 mb-0.5">복원력 <span class="math-inline" data-tex="F">F</span></div>
+                        <div id="rt-F" class="rt-card-val font-extrabold text-red-700 math-inline" data-tex="7.50\,\mathrm{N}">7.50 N</div>
+                    </div>
+                    <!-- 탄성 퍼텐셜 에너지 U_s -->
+                    <div class="bg-purple-50/60 border border-purple-100 rounded-xl p-3">
+                        <div class="text-xs font-bold text-purple-800 mb-0.5">탄성 PE <span class="math-inline" data-tex="U_{\mathrm{s}}">U_s</span></div>
+                        <div id="rt-Us" class="rt-card-val font-extrabold text-purple-700 math-inline" data-tex="0.56\,\mathrm{J}">0.56 J</div>
+                    </div>
+                    <!-- 운동 에너지 K -->
+                    <div class="bg-teal-50/60 border border-teal-100 rounded-xl p-3">
+                        <div class="text-xs font-bold text-teal-800 mb-0.5">운동 에너지 <span class="math-inline" data-tex="K">K</span></div>
+                        <div id="rt-K" class="rt-card-val font-extrabold text-teal-700 math-inline" data-tex="0.00\,\mathrm{J}">0.00 J</div>
+                    </div>
+                    <!-- 전체 역학적 에너지 E -->
+                    <div class="rt-span-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white">
+                        <div class="flex items-center justify-between text-xs font-bold text-slate-300 mb-0.5">
+                            <span>역학적 에너지 <span class="math-inline" data-tex="E">E</span></span>
+                            <span id="rt-ug-row" class="hidden text-sky-300">
+                                <span class="math-inline" data-tex="U_{\mathrm{g}}=">U_g=</span>
+                                <span id="rt-ug-val" class="math-inline" data-tex="0.00\,\mathrm{J}">0.00 J</span>
+                            </span>
+                        </div>
+                        <div id="rt-E" class="rt-card-val font-extrabold text-white text-lg math-inline" data-tex="0.56\,\mathrm{J}">0.56 J</div>
+                        <div id="rt-mode-note" class="text-[11px] text-slate-300 mt-0.5">
+                            접촉 중: <span class="math-inline" data-tex="E = U_{\mathrm{s}} + K">E = U_s + K</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 실시간 에너지 전환 막대 -->
+                <div class="mt-auto pt-2 border-t border-slate-100 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+                        <span>에너지 비율</span>
+                        <span class="text-[11px] font-medium text-slate-500">초기 <span class="math-inline" data-tex="E_0">E_0</span> 대비</span>
+                    </div>
+                    <div class="w-full h-4 rounded-full bg-slate-200 overflow-hidden flex" aria-label="에너지 전환 막대 그래프">
+                        <div id="energy-bar-Us" class="h-full bg-purple-600 transition-all duration-75" style="width:100%" title="탄성 퍼텐셜 에너지"></div>
+                        <div id="energy-bar-K" class="h-full bg-teal-600 transition-all duration-75" style="width:0%" title="운동 에너지"></div>
+                        <div id="energy-bar-Ug" class="h-full bg-sky-500 transition-all duration-75" style="width:0%" title="중력 퍼텐셜 에너지"></div>
+                        <div id="energy-bar-loss" class="h-full bg-slate-400 transition-all duration-75" style="width:0%" title="마찰 손실 에너지"></div>
+                    </div>
+                    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-purple-600"></span><span class="math-inline" data-tex="U_{\mathrm{s}}">U_s</span></span>
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-teal-600"></span><span class="math-inline" data-tex="K">K</span></span>
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-500"></span><span class="math-inline" data-tex="U_{\mathrm{g}}">U_g</span></span>
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-400"></span>손실</span>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- =================================================================
+             3. 하단 그래프 패널 (9종 그래프, 오프라인 순수 Canvas 2D 엔진)
+             ================================================================= -->
+        <section class="ssb-card p-5 flex flex-col gap-3" aria-label="물리량 그래프 분석 패널">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                <div>
+                    <h2 class="text-lg font-extrabold text-slate-900">그래프 분석</h2>
+                    <p class="text-xs text-slate-500">
+                        현재 시각의 위치가 이동하는 점으로 표시됩니다. 저장한 실험(최대 3개)은 반투명 선으로 함께 비교됩니다.
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 px-3 py-2 rounded-lg cursor-pointer min-h-[36px]">
+                        <input type="checkbox" id="toggle-grid" checked class="w-4 h-4 accent-slate-800">
+                        격자선 표시
+                    </label>
+                    <button type="button" id="btn-clear-chart" class="ssb-btn ssb-btn-secondary ssb-btn-sm">
+                        그래프 초기화
+                    </button>
+                </div>
+            </div>
+
+            <!-- 그래프 탭 -->
+            <div id="graph-tabs" class="flex flex-wrap gap-1.5" role="tablist" aria-label="그래프 종류 선택">
+                <button type="button" class="graph-tab active" role="tab" aria-selected="true" data-chart="xt"><span class="math-inline" data-tex="x-t">x-t</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="vt"><span class="math-inline" data-tex="v-t">v-t</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="at"><span class="math-inline" data-tex="a-t">a-t</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="Ft"><span class="math-inline" data-tex="F-t">F-t</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="Fx"><span class="math-inline" data-tex="F-x">F-x</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="ax"><span class="math-inline" data-tex="a-x">a-x</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="Usx"><span class="math-inline" data-tex="U_{\mathrm{s}}-x">U_s-x</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="Kx"><span class="math-inline" data-tex="K-x">K-x</span></button>
+                <button type="button" class="graph-tab" role="tab" aria-selected="false" data-chart="energy">에너지 (<span class="math-inline" data-tex="K, U_{\mathrm{s}}, E-t">K, U_s, E-t</span>)</button>
+            </div>
+
+            <!-- 그래프 본체 (KaTeX Y축 라벨 + Canvas + KaTeX X축 라벨) -->
+            <div class="flex items-stretch gap-1">
+                <div id="chart-ylabel" class="chart-y-label math-inline" data-tex="x\,(\mathrm{m})">x (m)</div>
+                <div id="chart-wrap" class="chart-canvas-wrap flex-1">
+                    <canvas id="chart-canvas" aria-label="물리량 변화 그래프"></canvas>
+                    <div id="chart-tooltip" class="hidden absolute pointer-events-none bg-slate-900/92 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg shadow-lg whitespace-nowrap z-10"></div>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pl-7">
+                <div id="chart-legend" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-700"></div>
+                <div id="chart-xlabel" class="text-xs font-bold text-slate-700 math-inline" data-tex="t\,(\mathrm{s})">t (s)</div>
+            </div>
+            <div id="chart-note" class="text-[11px] text-slate-500 pl-7"></div>
+        </section>
+
+        <!-- =================================================================
+             4. 실험 결과 비교표 (최대 3회 비교)
+             ================================================================= -->
+        <section class="ssb-card p-5 flex flex-col gap-3" aria-label="실험 결과 비교표">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-lg font-extrabold text-slate-900">실험 결과 비교표</h2>
+                    <span id="exp-count-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0 / 3</span>
+                </div>
+                <button type="button" id="btn-clear-exp" class="ssb-btn ssb-btn-danger-ghost ssb-btn-sm">
+                    비교표 초기화
+                </button>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="ssb-table">
+                    <thead>
+                        <tr>
+                            <th class="text-center">실험</th>
+                            <th class="text-right"><span class="math-inline" data-tex="k\,(\mathrm{N/m})">k (N/m)</span></th>
+                            <th class="text-right"><span class="math-inline" data-tex="m\,(\mathrm{kg})">m (kg)</span></th>
+                            <th class="text-right"><span class="math-inline" data-tex="A\,(\mathrm{m})">A (m)</span></th>
+                            <th class="text-right"><span class="math-inline" data-tex="a_{\max}\,(\mathrm{m/s^2})">a_max (m/s²)</span></th>
+                            <th class="text-right"><span class="math-inline" data-tex="v_{\max}\,(\mathrm{m/s})">v_max (m/s)</span></th>
+                            <th class="text-right"><span class="math-inline" data-tex="T\,(\mathrm{s})">T (s)</span></th>
+                            <th class="text-right">초기 에너지 <span class="math-inline" data-tex="(\mathrm{J})">(J)</span></th>
+                            <th class="text-center">관리</th>
+                        </tr>
+                    </thead>
+                    <tbody id="exp-table-body">
+                        <tr>
+                            <td colspan="9" class="text-center text-slate-500 py-6">
+                                상자를 열어 운동을 완료하거나 <strong>‘실험 결과 저장’</strong> 버튼을 눌러 비교할 결과를 기록하세요. (최대 3개)
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- =================================================================
+             5. 최종 결론 작성 및 클립보드 복사
+             ================================================================= -->
+        <section class="ssb-card p-5 flex flex-col gap-3" aria-label="최종 결론 작성">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-extrabold text-slate-900">최종 결론 작성</h2>
+                <button type="button" id="btn-copy-conc" class="ssb-btn ssb-btn-primary ssb-btn-sm">
+                    결론 복사
+                </button>
+            </div>
+            <div class="bg-amber-50/70 border border-amber-200/80 rounded-xl p-4 text-sm sm:text-base leading-relaxed text-slate-800 space-y-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span>“인형의 질량과 압축 거리가 같다면, 용수철 상수 <span class="math-inline" data-tex="k">k</span>가</span>
+                    <input type="text" id="conc-blank-1" placeholder="예: 큰" aria-label="첫 번째 빈칸" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white font-bold text-slate-900 w-28 min-h-[38px]">
+                    <span>용수철을 사용해야 한다.</span>
+                </div>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                    <span class="shrink-0">그 이유는</span>
+                    <input type="text" id="conc-blank-2" placeholder="예: 같은 압축 거리에서 복원력과 저장된 탄성 퍼텐셜 에너지가 커서 더 큰 가속도와 최대 속력을 얻기" aria-label="두 번째 빈칸" class="flex-1 px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-slate-900 min-h-[40px]">
+                    <span class="shrink-0">때문이다.”</span>
+                </div>
+            </div>
+            <div id="conc-preview" class="text-xs text-slate-500"></div>
+        </section>
+
+        <footer class="text-center text-xs text-slate-500 py-2">
+            용수철 깜짝 상자 시뮬레이션 · SI 단위 기준 (<span class="math-inline" data-tex="g = 9.8\,\mathrm{m/s^2}">g = 9.8 m/s²</span>)
+        </footer>
+    </div>
+
+    <!-- 인라인 토스트 메시지 (alert 대체) -->
+    <div id="toast-box" role="status" aria-live="polite"></div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        /* =====================================================================
+           전역 상수 및 접근성 설정
+           ===================================================================== */
+        const G = 9.8;                      // 중력 가속도 (m/s^2)
+        const MIN_K = 10, MAX_K = 150;
+        const MIN_M = 0.10, MAX_M = 1.00;
+        const MIN_A = 0.05, MAX_A = 0.30;
+        const EPS_ZERO = 1e-6;              // 표시 0 임계값
+        const NATURAL_SPRING_PX = 148;      // 평형 시 용수철 시각 높이 (px)
+        const BASE_PX_PER_METER = 310;      // 기본 변위 축척 (px/m)
+        const MAX_EXPERIMENTS = 3;          // 최대 비교 실험 수
+        const EXP_COLORS = ['#2563eb', '#dc2626', '#059669'];
+        const EXP_DASHES = [[], [7, 5], [2, 4]];
+
+        const reducedMotionQuery = window.matchMedia
+            ? window.matchMedia('(prefers-reduced-motion: reduce)')
+            : { matches: false };
+
+        function prefersReducedMotion() {
+            return Boolean(reducedMotionQuery.matches);
+        }
+
+        function clamp(v, lo, hi) {
+            return Math.max(lo, Math.min(hi, v));
+        }
+
+        function fmtNum(val, digits = 2) {
+            if (!Number.isFinite(val)) return '0.00';
+            const v = Math.abs(val) < EPS_ZERO ? 0 : val;
+            return v.toFixed(digits);
+        }
+
+        /* 둥근 사각형 호환 드로잉 헬퍼 (구형 WebView/브라우저 대비) */
+        function drawRoundedRect(ctx, x, y, w, h, r) {
+            const radius = Math.min(r, w / 2, h / 2);
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.arcTo(x + w, y, x + w, y + h, radius);
+            ctx.arcTo(x + w, y + h, x, y + h, radius);
+            ctx.arcTo(x, y + h, x, y, radius);
+            ctx.arcTo(x, y, x + w, y, radius);
+            ctx.closePath();
+        }
+
+        /* 알림 토스트 표시 (alert/confirm 절대 미사용) */
+        let toastTimer = null;
+        function showToast(msg, type = 'info') {
+            const box = document.getElementById('toast-box');
+            if (!box) return;
+            box.textContent = msg;
+            box.className = 'show' + (type === 'error' ? ' error' : type === 'success' ? ' success' : '');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                box.classList.remove('show');
+            }, 2600);
+        }
+
+        /* =====================================================================
+           모듈 1: katexManager (전역 수식 및 단위 안전 렌더링 + 오프라인 폴백)
+           ===================================================================== */
+        const katexManager = {
+            available() {
+                return typeof window.katex !== 'undefined' && typeof window.katex.render === 'function';
+            },
+            /** 간단한 LaTeX -> 읽기 쉬운 텍스트 폴백 변환 (오프라인 대비) */
+            toFallbackText(tex) {
+                return String(tex)
+                    .replace(/\\vec\{([^}]+)\}/g, '$1⃗')
+                    .replace(/\\mathrm\{([^}]+)\}/g, '$1')
+                    .replace(/\\max/g, 'max')
+                    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1/$2)')
+                    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+                    .replace(/\\cdot/g, '·')
+                    .replace(/\\times/g, '×')
+                    .replace(/\\approx/g, '≈')
+                    .replace(/\\omega/g, 'ω')
+                    .replace(/\\pi/g, 'π')
+                    .replace(/\\,\\,/g, ' ')
+                    .replace(/\\;|\\,/g, ' ')
+                    .replace(/\\left|\\right/g, '')
+                    .replace(/\^2/g, '²')
+                    .replace(/\{|\}/g, '')
+                    .replace(/\\/g, '');
+            },
+            render(el, tex, displayMode = false, fallbackText = null) {
+                if (!el) return;
+                const safeTex = String(tex);
+                el.setAttribute('data-tex', safeTex);
+                const ready = this.available();
+                if (el.dataset.lastTex === safeTex && el.dataset.renderedMode === (ready ? 'katex' : 'fallback')) {
+                    return;
+                }
+                if (ready) {
+                    try {
+                        window.katex.render(safeTex, el, {
+                            displayMode,
+                            throwOnError: false,
+                            trust: false,
+                            strict: false
+                        });
+                        el.dataset.lastTex = safeTex;
+                        el.dataset.renderedMode = 'katex';
+                        return;
+                    } catch (err) {
+                        console.warn('KaTeX render failed:', safeTex, err);
+                    }
+                }
+                el.textContent = fallbackText !== null ? fallbackText : this.toFallbackText(safeTex);
+                el.dataset.lastTex = safeTex;
+                el.dataset.renderedMode = 'fallback';
+            },
+            renderAll(root = document, force = false) {
+                const offlineBadge = document.getElementById('offline-indicator');
+                if (offlineBadge) offlineBadge.classList.toggle('hidden', this.available());
+
+                root.querySelectorAll('.math-inline').forEach(el => {
+                    if (force) el.dataset.renderedMode = '';
+                    const tex = el.getAttribute('data-tex') || el.textContent.trim();
+                    this.render(el, tex, false);
+                });
+                root.querySelectorAll('.math-display').forEach(el => {
+                    if (force) el.dataset.renderedMode = '';
+                    const tex = el.getAttribute('data-tex') || el.textContent.trim();
+                    this.render(el, tex, true);
+                });
+            }
+        };
+
+        /* =====================================================================
+           모듈 2: physicsModel (이상적 해석해 + 감쇠 운동 Velocity Verlet 궤적)
+           ===================================================================== */
+        const physicsModel = {
+            /** 이론값(이상적 단진동 기준) 계산 */
+            computeDerived(params) {
+                const { k, m, A } = params;
+                const omega = Math.sqrt(k / m);
+                const T = (2 * Math.PI) / omega;
+                const aMax = (k * A) / m;
+                const vMax = A * omega;
+                const E0 = 0.5 * k * A * A;
+                const tReleaseIdeal = Math.PI / (2 * omega);
+                const tLandIdeal = (2 * vMax) / G;
+                const hMaxIdeal = (vMax * vMax) / (2 * G);
+                return { omega, T, aMax, vMax, E0, tReleaseIdeal, tLandIdeal, hMaxIdeal };
+            },
+
+            /**
+             * 전체 운동 궤적을 사전 생성하여 애니메이션·시간 슬라이더·그래프가
+             * 동일한 물리 데이터를 공유하도록 보장한다.
+             */
+            buildTrajectory(params) {
+                const { k, m, A, dampingOn, b } = params;
+                const effB = dampingOn ? b : 0;
+                const derived = this.computeDerived(params);
+                const points = [];
+
+                let released = false;
+                let tRelease = null;
+                let vRelease = 0;
+                let tLand = null;
+                let peakY = 0;
+                let aMaxSim = derived.aMax;
+                let vMaxSim = 0;
+                let totalTime = 0;
+
+                if (effB <= 1e-9) {
+                    /* ---------- 이상적 모드: 정확한 해석해 사용 ---------- */
+                    const w = derived.omega;
+                    const tRel = derived.tReleaseIdeal;
+                    const tFlight = derived.tLandIdeal;
+                    const tTot = tRel + tFlight;
+                    const E0 = derived.E0;
+
+                    released = true;
+                    tRelease = tRel;
+                    vRelease = derived.vMax;
+                    vMaxSim = derived.vMax;
+                    tLand = tTot;
+                    peakY = derived.hMaxIdeal;
+                    totalTime = tTot;
+
+                    // 접촉 구간 샘플링 (~90점)
+                    const nSHM = 90;
+                    for (let i = 0; i <= nSHM; i++) {
+                        const t = (tRel * i) / nSHM;
+                        const x = i === nSHM ? 0 : -A * Math.cos(w * t);
+                        const v = i === nSHM ? vRelease : A * w * Math.sin(w * t);
+                        const a = i === nSHM ? 0 : A * w * w * Math.cos(w * t);
+                        const F = i === nSHM ? 0 : -k * x;
+                        const Us = 0.5 * k * x * x;
+                        const K = 0.5 * m * v * v;
+                        points.push({ t, x, v, a, F, Us, K, Ug: 0, E: E0, phase: i === nSHM ? 'release' : 'shm' });
+                    }
+                    // 분리 직후 가속도 불연속(0 -> -g) 표현점 추가
+                    points.push({ t: tRel, x: 0, v: vRelease, a: -G, F: 0, Us: 0, K: E0, Ug: 0, E: E0, phase: 'projectile' });
+
+                    // 분리 후 연직 운동 구간 샘플링 (~140점)
+                    const nProj = 140;
+                    for (let i = 1; i <= nProj; i++) {
+                        const tp = (tFlight * i) / nProj;
+                        const t = tRel + tp;
+                        const x = i === nProj ? 0 : Math.max(0, vRelease * tp - 0.5 * G * tp * tp);
+                        const v = vRelease - G * tp;
+                        const a = -G;
+                        const K = 0.5 * m * v * v;
+                        const Ug = m * G * x;
+                        points.push({ t, x, v, a, F: 0, Us: 0, K, Ug, E: K + Ug, phase: i === nProj ? 'land' : 'projectile' });
+                    }
+                } else {
+                    /* ---------- 감쇠 모드: 대수적 속도 베를레(Velocity Verlet) 방법 ---------- */
+                    const dt = 0.0005;
+                    const maxSimTime = clamp(derived.T * 3.5, 1.5, 4.0);
+                    const sampleEvery = 0.004;
+                    let nextSampleT = 0;
+
+                    let t = 0;
+                    let x = -A;
+                    let v = 0;
+                    let a = (-k * x - effB * v) / m;
+                    let inFlight = false;
+
+                    points.push({
+                        t: 0, x, v, a,
+                        F: -k * x,
+                        Us: 0.5 * k * x * x,
+                        K: 0,
+                        Ug: 0,
+                        E: 0.5 * k * x * x,
+                        phase: 'shm'
+                    });
+                    nextSampleT = sampleEvery;
+
+                    const steps = Math.ceil(maxSimTime / dt);
+                    for (let s = 1; s <= steps; s++) {
+                        const prevT = t;
+                        const prevX = x;
+                        const prevV = v;
+                        const prevA = a;
+
+                        if (!inFlight) {
+                            // 접촉 중: m x'' + b x' + k x = 0 (속도 베를레 대수 해법)
+                            const nextX = prevX + prevV * dt + 0.5 * prevA * dt * dt;
+                            const denom = 1 + (0.5 * effB * dt) / m;
+                            const nextV = (prevV + 0.5 * prevA * dt - 0.5 * (k / m) * nextX * dt) / denom;
+                            const nextA = (-k * nextX - effB * nextV) / m;
+
+                            t = s * dt;
+                            if (nextX >= 0 && nextV > 0 && prevX < 0) {
+                                // 분리 시점 선형 보간
+                                const alpha = clamp(-prevX / (nextX - prevX), 0, 1);
+                                tRelease = prevT + alpha * dt;
+                                vRelease = prevV + alpha * (nextV - prevV);
+                                released = true;
+                                inFlight = true;
+
+                                if (vRelease > vMaxSim) vMaxSim = vRelease;
+                                const Krel = 0.5 * m * vRelease * vRelease;
+                                points.push({ t: tRelease, x: 0, v: vRelease, a: 0, F: 0, Us: 0, K: Krel, Ug: 0, E: Krel, phase: 'release' });
+                                a = -G - (effB / m) * vRelease;
+                                points.push({ t: tRelease, x: 0, v: vRelease, a, F: 0, Us: 0, K: Krel, Ug: 0, E: Krel, phase: 'projectile' });
+
+                                // 남은 서브 프레임 진행
+                                const remDt = (1 - alpha) * dt;
+                                x = Math.max(0, vRelease * remDt + 0.5 * a * remDt * remDt);
+                                const dFlight = 1 + (0.5 * effB * remDt) / m;
+                                v = (vRelease + 0.5 * a * remDt - 0.5 * G * remDt) / dFlight;
+                                a = -G - (effB / m) * v;
+                                if (x > peakY) peakY = x;
+                                nextSampleT = Math.ceil(t / sampleEvery) * sampleEvery;
+                                continue;
+                            }
+
+                            x = nextX;
+                            v = nextV;
+                            a = nextA;
+                            if (Math.abs(a) > aMaxSim) aMaxSim = Math.abs(a);
+                            if (Math.abs(v) > vMaxSim) vMaxSim = Math.abs(v);
+
+                            if (t >= nextSampleT) {
+                                const Us = 0.5 * k * x * x;
+                                const K = 0.5 * m * v * v;
+                                points.push({ t, x, v, a, F: -k * x, Us, K, Ug: 0, E: Us + K, phase: 'shm' });
+                                nextSampleT += sampleEvery;
+                            }
+
+                            // 과감쇠/큰 마찰로 정지한 경우 조기 종료
+                            if (t > 0.25 && Math.abs(x) < 0.001 && Math.abs(v) < 0.01) {
+                                totalTime = t;
+                                const Us = 0.5 * k * x * x;
+                                const K = 0.5 * m * v * v;
+                                points.push({ t, x, v, a, F: -k * x, Us, K, Ug: 0, E: Us + K, phase: 'stopped' });
+                                break;
+                            }
+                        } else {
+                            // 분리 후 감쇠 연직 운동: m y'' + b y' + m g = 0
+                            const nextX = prevX + prevV * dt + 0.5 * prevA * dt * dt;
+                            const denom = 1 + (0.5 * effB * dt) / m;
+                            const nextV = (prevV + 0.5 * prevA * dt - 0.5 * G * dt) / denom;
+                            const nextA = -G - (effB / m) * nextV;
+                            t = s * dt;
+
+                            if (nextX <= 0 && prevX > 0 && nextV < 0) {
+                                const alpha = clamp(prevX / (prevX - nextX), 0, 1);
+                                tLand = prevT + alpha * dt;
+                                const vLand = prevV + alpha * (nextV - prevV);
+                                const aLand = -G - (effB / m) * vLand;
+                                const KLand = 0.5 * m * vLand * vLand;
+                                points.push({ t: tLand, x: 0, v: vLand, a: aLand, F: 0, Us: 0, K: KLand, Ug: 0, E: KLand, phase: 'land' });
+                                totalTime = tLand;
+                                break;
+                            }
+
+                            x = nextX;
+                            v = nextV;
+                            a = nextA;
+                            if (x > peakY) peakY = x;
+                            if (Math.abs(v) > vMaxSim) vMaxSim = Math.abs(v);
+
+                            if (t >= nextSampleT) {
+                                const K = 0.5 * m * v * v;
+                                const Ug = m * G * Math.max(0, x);
+                                points.push({ t, x, v, a, F: 0, Us: 0, K, Ug, E: K + Ug, phase: 'projectile' });
+                                nextSampleT += sampleEvery;
+                            }
+                        }
+                        totalTime = t;
+                    }
+
+                    // 마지막 점이 누락되었으면 추가
+                    if (points.length === 0 || Math.abs(points[points.length - 1].t - totalTime) > 1e-5) {
+                        const Us = !inFlight ? 0.5 * k * x * x : 0;
+                        const K = 0.5 * m * v * v;
+                        const Ug = inFlight ? m * G * Math.max(0, x) : 0;
+                        points.push({
+                            t: totalTime, x, v, a,
+                            F: !inFlight ? -k * x : 0,
+                            Us, K, Ug, E: Us + K + Ug,
+                            phase: inFlight ? 'projectile' : 'stopped'
+                        });
+                    }
+                }
+
+                return {
+                    params: { ...params, b: effB },
+                    derived,
+                    points,
+                    released,
+                    tRelease: tRelease !== null ? tRelease : totalTime,
+                    vRelease,
+                    tLand: tLand !== null ? tLand : totalTime,
+                    peakY,
+                    aMaxSim,
+                    vMaxSim,
+                    totalTime: Math.max(0.001, totalTime),
+                    E0: derived.E0
+                };
+            },
+
+            /** 임의 시각 t에서의 상태 보간 / 해석해 계산 */
+            sampleAtTime(traj, tInput) {
+                const t = clamp(tInput, 0, traj.totalTime);
+                const { k, m, A, b } = traj.params;
+                const w = traj.derived.omega;
+
+                // 이상적 모드는 정밀한 해석해 반환
+                if (b <= 1e-9) {
+                    const E0 = traj.E0;
+                    if (t < traj.tRelease - 1e-9) {
+                        const x = -A * Math.cos(w * t);
+                        const v = A * w * Math.sin(w * t);
+                        const a = A * w * w * Math.cos(w * t);
+                        const F = -k * x;
+                        const Us = 0.5 * k * x * x;
+                        const K = 0.5 * m * v * v;
+                        return { t, x, v, a, F, Us, K, Ug: 0, E: E0, phase: 'shm', tProj: 0 };
+                    } else {
+                        const isExactRel = Math.abs(t - traj.tRelease) <= 1e-9;
+                        const tp = Math.max(0, t - traj.tRelease);
+                        const x = isExactRel ? 0 : (t >= traj.totalTime - 1e-9 ? 0 : Math.max(0, traj.vRelease * tp - 0.5 * G * tp * tp));
+                        const v = isExactRel ? traj.vRelease : (traj.vRelease - G * tp);
+                        const a = isExactRel ? 0 : -G;
+                        const K = 0.5 * m * v * v;
+                        const Ug = m * G * x;
+                        const phase = isExactRel ? 'release' : (t >= traj.totalTime - 1e-9 ? 'land' : 'projectile');
+                        return { t, x, v, a, F: 0, Us: 0, K, Ug, E: K + Ug, phase, tProj: tp };
+                    }
+                }
+
+                // 감쇠 모드는 이진 탐색 + 선형 보간
+                const pts = traj.points;
+                if (pts.length === 0) return { t: 0, x: -A, v: 0, a: (k * A) / m, F: k * A, Us: traj.E0, K: 0, Ug: 0, E: traj.E0, phase: 'shm', tProj: 0 };
+                if (t <= pts[0].t) return { ...pts[0], tProj: 0 };
+                if (t >= pts[pts.length - 1].t) {
+                    const last = pts[pts.length - 1];
+                    return { ...last, tProj: traj.released ? Math.max(0, last.t - traj.tRelease) : 0 };
+                }
+
+                let lo = 0, hi = pts.length - 1;
+                while (hi - lo > 1) {
+                    const mid = (lo + hi) >> 1;
+                    if (pts[mid].t <= t) lo = mid;
+                    else hi = mid;
+                }
+                const p0 = pts[lo], p1 = pts[hi];
+                // 분리 경계(같은 시각 tRelease)에서 중복 점 방지
+                if (Math.abs(p1.t - p0.t) < 1e-9) {
+                    return { ...p1, tProj: traj.released ? Math.max(0, t - traj.tRelease) : 0 };
+                }
+                const r = (t - p0.t) / (p1.t - p0.t);
+                const lerp = (u, w2) => u + (w2 - u) * r;
+                const phase = traj.released && t >= traj.tRelease
+                    ? (Math.abs(t - traj.tRelease) < 0.002 ? 'release' : 'projectile')
+                    : (p1.phase === 'stopped' ? 'stopped' : 'shm');
+                return {
+                    t,
+                    x: lerp(p0.x, p1.x),
+                    v: lerp(p0.v, p1.v),
+                    a: lerp(p0.a, p1.a),
+                    F: lerp(p0.F, p1.F),
+                    Us: lerp(p0.Us, p1.Us),
+                    K: lerp(p0.K, p1.K),
+                    Ug: lerp(p0.Ug, p1.Ug),
+                    E: lerp(p0.E, p1.E),
+                    phase,
+                    tProj: traj.released && t >= traj.tRelease ? t - traj.tRelease : 0
+                };
+            }
+        };
+
+        /* =====================================================================
+           모듈 3: simulationState (앱 전체 단일 상태 저장소)
+           ===================================================================== */
+        const state = {
+            params: {
+                k: 50,
+                m: 0.30,
+                A: 0.15,
+                dampingOn: false,
+                b: 0.00
+            },
+            lockMode: 'compress',       // 'compress' | 'force' | 'energy'
+            fixedForce: 7.5,
+            fixedEnergy: 0.56,
+            isValid: true,
+            validationError: '',
+
+            speed: 0.25,                // 0.25 | 0.5 | 1
+            status: 'ready',            // 'ready' | 'opening' | 'running' | 'paused' | 'settling' | 'ended'
+            controlsLocked: false,
+            hasRecordedRun: false,
+
+            time: 0,
+            openElapsed: 0,
+            settleElapsed: 0,
+            lidAngle: 0,
+            latchRetract: 0,
+            springVisualOffset: 0,
+            dollSquash: 1,
+            separationFlash: 0,
+            cameraY: 0,
+            peakReachedY: 0,
+            trail: [],
+
+            trajectory: null,
+            current: null,
+            lastRtUpdateMs: 0,
+
+            activeChart: 'xt',
+            showGrid: true,
+
+            experiments: [],            // 최대 3개
+            nextExpId: 1
+        };
+
+        let animId = null;
+        let lastFrameTs = 0;
+
+        /* =====================================================================
+           모듈 4: renderer (상자·뚜껑·3D 코일 용수철·인형·벡터 화살표 고해상도 렌더링)
+           ===================================================================== */
+        const renderer = {
+            canvas: null,
+            ctx: null,
+            w: 400,
+            h: 400,
+
+            init() {
+                this.canvas = document.getElementById('sim-canvas');
+                if (!this.canvas) return;
+                this.ctx = this.canvas.getContext('2d');
+                this.resize();
+            },
+
+            resize() {
+                if (!this.canvas) return;
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                const w = Math.max(240, Math.floor(rect.width));
+                const h = Math.max(240, Math.floor(rect.height));
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
+                    this.canvas.width = w * dpr;
+                    this.canvas.height = h * dpr;
+                }
+                this.w = w;
+                this.h = h;
+                this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            },
+
+            getDollHeight() {
+                return 40 + state.params.m * 24;
+            },
+
+            getTargetCameraY() {
+                const bottomY = this.h - 32;
+                const eqY = bottomY - NATURAL_SPRING_PX;
+                const xPos = state.current ? Math.max(0, state.current.x) : 0;
+                const dollTopWorld = eqY - xPos * BASE_PX_PER_METER - this.getDollHeight();
+                return Math.max(0, 62 - dollTopWorld);
+            },
+
+            updateCamera(rawDt, instant = false) {
+                const target = this.getTargetCameraY();
+                if (instant || prefersReducedMotion()) {
+                    state.cameraY = target;
+                } else {
+                    const alpha = Math.min(1, rawDt * 11);
+                    state.cameraY += (target - state.cameraY) * alpha;
+                    if (Math.abs(state.cameraY) < 0.3 && target === 0) state.cameraY = 0;
+                }
+                const badge = document.getElementById('camera-badge');
+                if (badge) badge.classList.toggle('hidden', state.cameraY < 8);
+            },
+
+            getSpringColor(k) {
+                if (k <= 35) return { dark: '#0369a1', mid: '#0ea5e9', light: '#7dd3fc' };
+                if (k <= 75) return { dark: '#1d4ed8', mid: '#3b82f6', light: '#93c5fd' };
+                return { dark: '#5b21b6', mid: '#7c3aed', light: '#c4b5fd' };
+            },
+
+            drawArrow(ctx, x, yStart, signedMag, scaleMaxPx, refMax, color, label) {
+                if (Math.abs(signedMag) < 0.01) return;
+                // 비선형 완화 없이 정직하게 비례하되 화면 밖 이탈만 부드럽게 제한
+                const ratio = clamp(Math.abs(signedMag) / Math.max(0.01, refMax), 0, 1);
+                const len = ratio < 0.02 ? 0 : Math.max(12, ratio * scaleMaxPx);
+                if (len === 0) return;
+
+                const dir = signedMag > 0 ? -1 : 1; // 물리 +x는 위(-y)
+                const yEnd = yStart + dir * len;
+
+                ctx.save();
+                ctx.strokeStyle = color;
+                ctx.fillStyle = color;
+                ctx.lineWidth = 3.2;
+                ctx.lineCap = 'round';
+
+                // 시작점 작은 원
+                ctx.beginPath();
+                ctx.arc(x, yStart, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 샤프트
+                ctx.beginPath();
+                ctx.moveTo(x, yStart);
+                ctx.lineTo(x, yEnd - dir * 6);
+                ctx.stroke();
+
+                // 화살촉
+                ctx.beginPath();
+                ctx.moveTo(x, yEnd);
+                ctx.lineTo(x - 6, yEnd - dir * 10);
+                ctx.lineTo(x + 6, yEnd - dir * 10);
+                ctx.closePath();
+                ctx.fill();
+
+                // 기호 배지
+                const labelY = yEnd + dir * 12;
+                ctx.font = 'bold 12px Inter, Noto Sans KR, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = 'rgba(255,255,255,0.9)';
+                drawRoundedRect(ctx, x - 9, labelY - 8, 18, 16, 4);
+                ctx.fill();
+                ctx.fillStyle = color;
+                ctx.fillText(label, x, labelY);
+                ctx.restore();
+            },
+
+            drawHelicalSpring(ctx, cx, floorY, topY, k) {
+                const height = Math.max(18, floorY - topY);
+                const coils = Math.round(5 + (k - 10) / 140 * 7); // k가 클수록 촘촘
+                const wireW = 2.4 + (k - 10) / 140 * 3.8;        // k가 클수록 굵음
+                const halfW = 28;
+                const colors = this.getSpringColor(k);
+
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                const pad = 6;
+                const span = Math.max(8, height - pad * 2);
+                const segs = coils * 2;
+
+                // 뒷면(어두운 코일)
+                ctx.strokeStyle = colors.dark;
+                ctx.lineWidth = wireW + 0.6;
+                ctx.beginPath();
+                for (let i = 0; i < coils; i++) {
+                    const y0 = floorY - pad - (span * (2 * i)) / segs;
+                    const y1 = floorY - pad - (span * (2 * i + 1)) / segs;
+                    ctx.moveTo(cx + (i === 0 ? 0 : -halfW), y0);
+                    ctx.lineTo(cx + halfW, y1);
+                }
+                ctx.stroke();
+
+                // 앞면(밝은 하이라이트 코일)
+                ctx.strokeStyle = colors.mid;
+                ctx.lineWidth = wireW;
+                ctx.beginPath();
+                for (let i = 0; i < coils; i++) {
+                    const y1 = floorY - pad - (span * (2 * i + 1)) / segs;
+                    const y2 = floorY - pad - (span * (2 * i + 2)) / segs;
+                    ctx.moveTo(cx + halfW, y1);
+                    ctx.lineTo(cx + (i === coils - 1 ? 0 : -halfW), y2);
+                }
+                ctx.stroke();
+
+                // 광택 라인
+                ctx.strokeStyle = colors.light;
+                ctx.lineWidth = Math.max(1, wireW * 0.3);
+                ctx.beginPath();
+                for (let i = 0; i < coils; i++) {
+                    const y1 = floorY - pad - (span * (2 * i + 1)) / segs;
+                    const y2 = floorY - pad - (span * (2 * i + 2)) / segs;
+                    ctx.moveTo(cx + halfW * 0.85, y1 + 0.6);
+                    ctx.lineTo(cx - halfW * 0.55, (y1 + y2) * 0.5 + 0.4);
+                }
+                ctx.stroke();
+
+                // 하단 고정대 & 상단 받침판
+                ctx.fillStyle = '#475569';
+                drawRoundedRect(ctx, cx - 36, floorY - 5, 72, 6, 3);
+                ctx.fill();
+
+                ctx.fillStyle = '#334155';
+                drawRoundedRect(ctx, cx - 34, topY - 4, 68, 8, 4);
+                ctx.fill();
+                ctx.fillStyle = '#94a3b8';
+                drawRoundedRect(ctx, cx - 30, topY - 3, 60, 2.5, 1.5);
+                ctx.fill();
+
+                ctx.restore();
+            },
+
+            drawDoll(ctx, cx, baseY, m, squash, phys) {
+                const dollH = this.getDollHeight();
+                const dollW = 36 + m * 14;
+                const scaleY = squash;
+                const scaleX = 1 / Math.sqrt(Math.max(0.75, scaleY));
+
+                ctx.save();
+                ctx.translate(cx, baseY);
+                ctx.scale(scaleX, scaleY);
+
+                // 몸통 (귀여운 교과서풍 깜짝 인형)
+                const bodyH = dollH * 0.56;
+                const bodyGrad = ctx.createLinearGradient(-dollW / 2, -bodyH, dollW / 2, 0);
+                bodyGrad.addColorStop(0, '#fbbf24');
+                bodyGrad.addColorStop(1, '#f59e0b');
+                ctx.fillStyle = bodyGrad;
+                ctx.strokeStyle = '#92400e';
+                ctx.lineWidth = 2;
+                drawRoundedRect(ctx, -dollW * 0.46, -bodyH, dollW * 0.92, bodyH, 10);
+                ctx.fill();
+                ctx.stroke();
+
+                // 옷 줄무늬
+                ctx.fillStyle = 'rgba(255,255,255,0.45)';
+                drawRoundedRect(ctx, -dollW * 0.44, -bodyH * 0.52, dollW * 0.88, bodyH * 0.16, 4);
+                ctx.fill();
+
+                // 질량 배지
+                ctx.fillStyle = '#78350f';
+                ctx.font = 'bold 10px Inter, Noto Sans KR, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(`${m.toFixed(2)}kg`, 0, -bodyH * 0.22);
+
+                // 머리
+                const headR = dollW * 0.36;
+                const headY = -bodyH - headR * 0.78;
+                ctx.fillStyle = '#fde68a';
+                ctx.strokeStyle = '#92400e';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(0, headY, headR, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // 꼬깔 모자
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath();
+                ctx.moveTo(-headR * 0.72, headY - headR * 0.55);
+                ctx.lineTo(headR * 0.72, headY - headR * 0.55);
+                ctx.lineTo(0, headY - headR * 1.9);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(0, headY - headR * 1.95, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // 눈과 입 표정 (상태 반응형)
+                const eyeSpread = headR * 0.34;
+                const eyeY = headY - headR * 0.12;
+                ctx.fillStyle = '#1f2937';
+                ctx.strokeStyle = '#1f2937';
+                ctx.lineWidth = 1.8;
+                ctx.lineCap = 'round';
+
+                if (phys.phase === 'projectile' && phys.v > 0.35) {
+                    // 신나게 상승
+                    ctx.beginPath(); ctx.arc(-eyeSpread, eyeY, 2.7, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(eyeSpread, eyeY, 2.7, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(0, headY + headR * 0.18, headR * 0.32, 0, Math.PI, false); ctx.stroke();
+                } else if (phys.phase === 'projectile' && phys.v < -0.35) {
+                    // 하강 중 깜짝 표정
+                    ctx.beginPath(); ctx.arc(-eyeSpread, eyeY, 3.0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(eyeSpread, eyeY, 3.0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(0, headY + headR * 0.30, 3.4, 0, Math.PI * 2); ctx.stroke();
+                } else if (phys.x < -0.02 && phys.phase === 'shm' && state.status !== 'ready') {
+                    // 압축 가속 중 힘주는 표정
+                    ctx.beginPath(); ctx.moveTo(-eyeSpread - 3, eyeY - 2); ctx.lineTo(-eyeSpread + 2, eyeY + 1); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(eyeSpread + 3, eyeY - 2); ctx.lineTo(eyeSpread - 2, eyeY + 1); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(-4, headY + headR * 0.30); ctx.lineTo(4, headY + headR * 0.30); ctx.stroke();
+                } else {
+                    // 기본 미소
+                    ctx.beginPath(); ctx.arc(-eyeSpread, eyeY, 2.3, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(eyeSpread, eyeY, 2.3, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(0, headY + headR * 0.16, headR * 0.26, 0.15 * Math.PI, 0.85 * Math.PI, false); ctx.stroke();
+                }
+
+                // 볼터치
+                ctx.fillStyle = 'rgba(244, 63, 94, 0.25)';
+                ctx.beginPath(); ctx.arc(-headR * 0.56, headY + headR * 0.16, 3.6, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(headR * 0.56, headY + headR * 0.16, 3.6, 0, Math.PI * 2); ctx.fill();
+
+                ctx.restore();
+            },
+
+            draw() {
+                if (!this.ctx || !state.current || !state.trajectory) return;
+                const ctx = this.ctx;
+                const W = this.w;
+                const H = this.h;
+                const cx = W * 0.52;
+                const bottomY = H - 32;
+                const eqY = bottomY - NATURAL_SPRING_PX;
+                const boxW = Math.min(184, W * 0.52);
+                const boxLeft = cx - boxW / 2;
+                const boxRight = cx + boxW / 2;
+                const phys = state.current;
+                const yOfX = (xm) => eqY - xm * BASE_PX_PER_METER;
+
+                ctx.clearRect(0, 0, W, H);
+
+                ctx.save();
+                ctx.translate(0, state.cameraY);
+
+                // 1. 왼쪽 높이 눈금자 (평형 위치 기준 x=0)
+                const minWorldY = -state.cameraY - 20;
+                const maxWorldY = H - state.cameraY;
+                const maxVisibleM = Math.max(0.3, (eqY - minWorldY) / BASE_PX_PER_METER);
+                const stepM = maxVisibleM > 2.5 ? 0.5 : (maxVisibleM > 1.2 ? 0.2 : 0.1);
+                const rulerX = Math.max(24, boxLeft - 42);
+
+                ctx.save();
+                ctx.strokeStyle = 'rgba(100,116,139,0.32)';
+                ctx.fillStyle = '#475569';
+                ctx.font = '10px Inter, Noto Sans KR, sans-serif';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                for (let m = -0.3; m <= maxVisibleM + stepM; m = Math.round((m + stepM) * 100) / 100) {
+                    if (m < -0.31) continue;
+                    const ry = yOfX(m);
+                    if (ry < minWorldY || ry > bottomY) continue;
+                    ctx.beginPath();
+                    ctx.moveTo(rulerX - 5, ry);
+                    ctx.lineTo(rulerX + 2, ry);
+                    ctx.stroke();
+                    if (Math.abs(m) > 0.005) {
+                        ctx.fillText(`${m > 0 ? '+' : ''}${m.toFixed(1)}m`, rulerX - 8, ry);
+                    }
+                }
+                ctx.restore();
+
+                // 2. 바닥면
+                ctx.fillStyle = '#d6d0c4';
+                ctx.fillRect(0, bottomY, W, maxWorldY - bottomY + 120);
+                ctx.strokeStyle = '#a8a090';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, bottomY);
+                ctx.lineTo(W, bottomY);
+                ctx.stroke();
+
+                // 3. 상자 뒷벽 (투명 단면 상자 내부)
+                ctx.fillStyle = '#f5f1e6';
+                ctx.fillRect(boxLeft, eqY, boxW, NATURAL_SPRING_PX);
+                ctx.strokeStyle = 'rgba(148,163,184,0.28)';
+                ctx.lineWidth = 1;
+                for (let gx = boxLeft + 26; gx < boxRight; gx += 26) {
+                    ctx.beginPath(); ctx.moveTo(gx, eqY); ctx.lineTo(gx, bottomY); ctx.stroke();
+                }
+
+                // 4. 평형 위치 기준선 (x = 0)
+                ctx.save();
+                ctx.setLineDash([6, 5]);
+                ctx.strokeStyle = '#2563eb';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(Math.max(12, boxLeft - 52), eqY);
+                ctx.lineTo(Math.min(W - 12, boxRight + 52), eqY);
+                ctx.stroke();
+                ctx.restore();
+                ctx.fillStyle = '#1d4ed8';
+                ctx.font = 'bold 11px Inter, Noto Sans KR, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('평형 x=0', boxRight + 8, eqY - 7);
+
+                // 5. 초기 압축 거리 기준 마커 (-A)
+                const initCompY = yOfX(-state.params.A);
+                ctx.save();
+                ctx.setLineDash([3, 3]);
+                ctx.strokeStyle = '#7c3aed';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(boxLeft - 14, initCompY);
+                ctx.lineTo(boxRight + 10, initCompY);
+                ctx.stroke();
+                ctx.restore();
+                ctx.fillStyle = '#6d28d9';
+                ctx.font = 'bold 10px Inter, Noto Sans KR, sans-serif';
+                ctx.textAlign = 'right';
+                ctx.fillText(`-A`, boxLeft - 16, initCompY + 3);
+
+                // 6. 최고 도달 높이 마커 (분리 후)
+                if (state.peakReachedY > 0.025 && state.trajectory.released && phys.t >= state.trajectory.tRelease) {
+                    const peakY = yOfX(state.peakReachedY);
+                    ctx.save();
+                    ctx.setLineDash([4, 4]);
+                    ctx.strokeStyle = '#059669';
+                    ctx.lineWidth = 1.3;
+                    ctx.beginPath();
+                    ctx.moveTo(boxLeft - 12, peakY);
+                    ctx.lineTo(boxRight + 12, peakY);
+                    ctx.stroke();
+                    ctx.fillStyle = '#047857';
+                    ctx.font = 'bold 11px Inter, Noto Sans KR, sans-serif';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`최고 ${state.peakReachedY.toFixed(2)}m`, boxRight + 14, peakY + 4);
+                    ctx.restore();
+                }
+
+                // 7. 용수철 및 상판 위치 계산
+                const springContactX = (state.trajectory.released && phys.t >= state.trajectory.tRelease)
+                    ? state.springVisualOffset
+                    : phys.x;
+                const springTopY = yOfX(springContactX);
+                this.drawHelicalSpring(ctx, cx, bottomY, springTopY, state.params.k);
+
+                // 8. 잔상 궤적 (모션 축소 설정 시 숨김)
+                if (!prefersReducedMotion() && state.trail.length > 0) {
+                    state.trail.forEach(tr => {
+                        const ty = yOfX(tr.x) - this.getDollHeight() * 0.45;
+                        ctx.fillStyle = `rgba(37, 99, 235, ${(tr.alpha * 0.25).toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(cx, ty, 5 + tr.alpha * 4, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                }
+
+                // 9. 분리 순간 이펙트 링
+                if (!prefersReducedMotion() && state.separationFlash > 0.02) {
+                    const r = 20 + (1 - state.separationFlash) * 44;
+                    ctx.save();
+                    ctx.strokeStyle = `rgba(16, 185, 129, ${(state.separationFlash * 0.75).toFixed(3)})`;
+                    ctx.lineWidth = 3 * state.separationFlash;
+                    ctx.beginPath();
+                    ctx.ellipse(cx, eqY, r, r * 0.28, 0, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                // 10. 인형 그리기
+                const dollBaseY = yOfX(phys.x);
+                this.drawDoll(ctx, cx, dollBaseY, state.params.m, state.dollSquash, phys);
+
+                // 11. 상자 투명 전면 유리창 및 테두리 프레임
+                ctx.fillStyle = 'rgba(219, 234, 254, 0.14)';
+                ctx.fillRect(boxLeft, eqY, boxW, NATURAL_SPRING_PX);
+                ctx.strokeStyle = '#78716c';
+                ctx.lineWidth = 6;
+                drawRoundedRect(ctx, boxLeft, eqY, boxW, NATURAL_SPRING_PX, 6);
+                ctx.stroke();
+                ctx.strokeStyle = '#d6d3d1';
+                ctx.lineWidth = 1.5;
+                drawRoundedRect(ctx, boxLeft, eqY, boxW, NATURAL_SPRING_PX, 6);
+                ctx.stroke();
+
+                // 12. 열리는 경첩 뚜껑 & 잠금 걸쇠
+                const latchOffset = state.latchRetract * 18;
+                ctx.fillStyle = '#475569';
+                drawRoundedRect(ctx, boxRight - 8 + latchOffset, eqY - 7, 16, 8, 3);
+                ctx.fill();
+
+                ctx.save();
+                ctx.translate(boxLeft - 3, eqY - 1);
+                ctx.rotate(state.lidAngle);
+                ctx.fillStyle = '#b45309';
+                ctx.strokeStyle = '#78350f';
+                ctx.lineWidth = 2;
+                drawRoundedRect(ctx, 0, -10, boxW + 6, 12, 4);
+                ctx.fill();
+                ctx.stroke();
+                // 뚜껑 위 줄무늬 장식
+                ctx.fillStyle = '#f59e0b';
+                ctx.fillRect(14, -8, boxW - 22, 3);
+                ctx.restore();
+
+                // 경첩 원
+                ctx.fillStyle = '#334155';
+                ctx.beginPath();
+                ctx.arc(boxLeft - 2, eqY - 1, 5.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 13. 현재 변위 표시 막대 (오른쪽 바깥)
+                const dispBarX = boxRight + 10;
+                if (Math.abs(phys.x) > 0.004) {
+                    ctx.save();
+                    ctx.strokeStyle = '#2563eb';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(dispBarX, eqY);
+                    ctx.lineTo(dispBarX, dollBaseY);
+                    ctx.stroke();
+                    ctx.fillStyle = '#2563eb';
+                    ctx.beginPath();
+                    ctx.arc(dispBarX, dollBaseY, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                // 14. 물리량 벡터 화살표 (F, a, v) - 준비·일시정지·탐색·종료 모두 표시
+                if (state.status !== 'settling') {
+                    const dollH = this.getDollHeight();
+                    const dollHalfW = (36 + state.params.m * 14) * 0.5;
+                    const arrowY = dollBaseY - dollH * 0.52;
+                    const refF = Math.max(0.5, state.params.k * state.params.A);
+                    const refA = Math.max(G, state.trajectory.aMaxSim);
+                    const refV = Math.max(0.8, state.trajectory.vMaxSim || state.trajectory.derived.vMax);
+                    const maxArrowPx = 76;
+
+                    this.drawArrow(ctx, cx - dollHalfW - 20, arrowY, phys.F, maxArrowPx, refF, '#dc2626', 'F');
+                    this.drawArrow(ctx, cx + dollHalfW + 22, arrowY, phys.a, maxArrowPx, refA, '#ea580c', 'a');
+                    this.drawArrow(ctx, cx + dollHalfW + 46, arrowY, phys.v, maxArrowPx, refV, '#16a34a', 'v');
+                }
+
+                ctx.restore();
+            }
+        };
+
+        /* =====================================================================
+           모듈 5: chartManager (오프라인 순수 Canvas 2D 다중 그래프 엔진)
+           ===================================================================== */
+        const CHART_DEFS = {
+            xt:     { xKey: 't', xTex: 't\\,(\\mathrm{s})', yTex: 'x\\,(\\mathrm{m})', series: [{ key: 'x', label: '변위 x', color: '#2563eb', dash: [] }], note: '압축 구간은 x < 0, 평형 위치는 x = 0, 분리 후 상승 구간은 x > 0입니다.' },
+            vt:     { xKey: 't', xTex: 't\\,(\\mathrm{s})', yTex: 'v\\,(\\mathrm{m/s})', series: [{ key: 'v', label: '속도 v', color: '#16a34a', dash: [] }], note: '평형 위치(x = 0)를 지나는 분리 순간 최대 속력에 도달합니다.' },
+            at:     { xKey: 't', xTex: 't\\,(\\mathrm{s})', yTex: 'a\\,(\\mathrm{m/s^2})', series: [{ key: 'a', label: '가속도 a', color: '#ea580c', dash: [] }], note: '분리 순간 용수철 힘이 사라지고 중력 가속도(-9.8 m/s²)로 바뀝니다.' },
+            Ft:     { xKey: 't', xTex: 't\\,(\\mathrm{s})', yTex: 'F\\,(\\mathrm{N})', series: [{ key: 'F', label: '복원력 F', color: '#dc2626', dash: [] }], note: '용수철과 분리된 이후(x ≥ 0)에는 복원력이 0 N이 됩니다.' },
+            Fx:     { xKey: 'x', xTex: 'x\\,(\\mathrm{m})', yTex: 'F\\,(\\mathrm{N})', series: [{ key: 'F', label: '복원력 F', color: '#dc2626', dash: [] }], note: '접촉 구간(x < 0)에서 기울기가 -k인 직선(훅의 법칙 F = -kx)이 나타납니다.' },
+            ax:     { xKey: 'x', xTex: 'x\\,(\\mathrm{m})', yTex: 'a\\,(\\mathrm{m/s^2})', series: [{ key: 'a', label: '가속도 a', color: '#ea580c', dash: [] }], note: '접촉 구간(x < 0)에서 원점을 지나는 기울기 -k/m(=-ω²)의 직선입니다.' },
+            Usx:    { xKey: 'x', xTex: 'x\\,(\\mathrm{m})', yTex: 'U_{\\mathrm{s}}\\,(\\mathrm{J})', series: [{ key: 'Us', label: '탄성 PE U_s', color: '#7c3aed', dash: [] }], note: '접촉 구간(x < 0)에서 U_s = ½kx²의 포물선 모양을 보입니다.' },
+            Kx:     { xKey: 'x', xTex: 'x\\,(\\mathrm{m})', yTex: 'K\\,(\\mathrm{J})', series: [{ key: 'K', label: '운동 E K', color: '#0d9488', dash: [] }], note: '평형 위치(x = 0)에서 운동 에너지가 최대가 됩니다.' },
+            energy: {
+                xKey: 't', xTex: 't\\,(\\mathrm{s})', yTex: '\\text{에너지}\\,(\\mathrm{J})',
+                series: [
+                    { key: 'E', label: '역학적 E', color: '#1e293b', dash: [], width: 2.8 },
+                    { key: 'K', label: '운동 K', color: '#0d9488', dash: [6, 4], width: 2.2 },
+                    { key: 'Us', label: '탄성 U_s', color: '#7c3aed', dash: [2, 3], width: 2.2 },
+                    { key: 'Ug', label: '중력 U_g', color: '#0284c7', dash: [8, 3, 2, 3], width: 1.9 }
+                ],
+                note: '이상적 모드에서는 전체 역학적 에너지 E = U_s + K (+ 분리 후 U_g)가 일정하게 보존됩니다.'
+            }
+        };
+
+        const chartManager = {
+            canvas: null,
+            ctx: null,
+            w: 600,
+            h: 300,
+            pad: { top: 20, right: 20, bottom: 30, left: 56 },
+            bounds: { xMin: 0, xMax: 1, yMin: -1, yMax: 1 },
+            hoverPt: null,
+
+            init() {
+                this.canvas = document.getElementById('chart-canvas');
+                if (!this.canvas) return;
+                this.ctx = this.canvas.getContext('2d');
+                this.resize();
+                this.bindPointerEvents();
+                this.updateMeta();
+            },
+
+            resize() {
+                if (!this.canvas) return;
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                const w = Math.max(220, Math.floor(rect.width));
+                const h = Math.max(200, Math.floor(rect.height));
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
+                    this.canvas.width = w * dpr;
+                    this.canvas.height = h * dpr;
+                }
+                this.w = w;
+                this.h = h;
+                this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            },
+
+            bindPointerEvents() {
+                const onMove = (clientX, clientY) => {
+                    if (!this.canvas || !state.trajectory) return;
+                    const rect = this.canvas.getBoundingClientRect();
+                    const px = clientX - rect.left;
+                    const py = clientY - rect.top;
+                    const { top, right, bottom, left } = this.pad;
+                    if (px < left || px > this.w - right || py < top || py > this.h - bottom) {
+                        this.hideTooltip();
+                        return;
+                    }
+                    const def = CHART_DEFS[state.activeChart];
+                    const xVal = this.bounds.xMin + ((px - left) / (this.w - left - right)) * (this.bounds.xMax - this.bounds.xMin);
+                    // 가장 가까운 궤적 점 찾기
+                    const pts = state.trajectory.points;
+                    let best = pts[0], bestDist = Infinity;
+                    for (let i = 0; i < pts.length; i++) {
+                        const d = Math.abs(pts[i][def.xKey] - xVal);
+                        if (d < bestDist) { bestDist = d; best = pts[i]; }
+                    }
+                    this.hoverPt = best;
+                    const tip = document.getElementById('chart-tooltip');
+                    if (tip && best) {
+                        const lines = [`${def.xKey} = ${fmtNum(best[def.xKey])}`];
+                        def.series.forEach(s => lines.push(`${s.label}: ${fmtNum(best[s.key])}`));
+                        tip.textContent = lines.join('  |  ');
+                        tip.classList.remove('hidden');
+                        const tipW = tip.offsetWidth || 120;
+                        tip.style.left = `${clamp(px - tipW / 2, 6, this.w - tipW - 6)}px`;
+                        tip.style.top = `${Math.max(6, py - 34)}px`;
+                    }
+                    this.draw();
+                };
+                this.canvas.addEventListener('mousemove', e => onMove(e.clientX, e.clientY));
+                this.canvas.addEventListener('touchmove', e => {
+                    if (e.touches.length > 0) onMove(e.touches[0].clientX, e.touches[0].clientY);
+                }, { passive: true });
+                this.canvas.addEventListener('mouseleave', () => this.hideTooltip());
+                this.canvas.addEventListener('touchend', () => this.hideTooltip());
+            },
+
+            hideTooltip() {
+                this.hoverPt = null;
+                const tip = document.getElementById('chart-tooltip');
+                if (tip) tip.classList.add('hidden');
+                this.draw();
+            },
+
+            updateMeta() {
+                const def = CHART_DEFS[state.activeChart];
+                const yEl = document.getElementById('chart-ylabel');
+                const xEl = document.getElementById('chart-xlabel');
+                const noteEl = document.getElementById('chart-note');
+                const legEl = document.getElementById('chart-legend');
+
+                if (yEl) katexManager.render(yEl, def.yTex, false);
+                if (xEl) katexManager.render(xEl, def.xTex, false);
+                if (noteEl) noteEl.textContent = def.note;
+
+                if (legEl) {
+                    const parts = [];
+                    def.series.forEach(s => {
+                        const dashStyle = s.dash.length === 0 ? 'solid' : (s.dash[0] <= 2 ? 'dotted' : 'dashed');
+                        parts.push(`<span class="inline-flex items-center gap-1.5"><span style="display:inline-block;width:20px;border-top:3px ${dashStyle} ${s.color};"></span>${s.label} (현재)</span>`);
+                    });
+                    state.experiments.forEach(exp => {
+                        if (!exp.visible) return;
+                        const dashStyle = exp.dash.length === 0 ? 'solid' : (exp.dash[0] <= 2 ? 'dotted' : 'dashed');
+                        parts.push(`<span class="inline-flex items-center gap-1.5 opacity-80"><span style="display:inline-block;width:18px;border-top:2.5px ${dashStyle} ${exp.color};"></span>실험 ${exp.label} (${exp.params.k}N/m)</span>`);
+                    });
+                    legEl.innerHTML = parts.join('');
+                }
+            },
+
+            computeBounds() {
+                const def = CHART_DEFS[state.activeChart];
+                let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+
+                const scan = (traj) => {
+                    if (!traj) return;
+                    const pts = traj.points;
+                    for (let i = 0; i < pts.length; i++) {
+                        const xv = pts[i][def.xKey];
+                        if (xv < xMin) xMin = xv;
+                        if (xv > xMax) xMax = xv;
+                        for (let j = 0; j < def.series.length; j++) {
+                            const yv = pts[i][def.series[j].key];
+                            if (yv < yMin) yMin = yv;
+                            if (yv > yMax) yMax = yv;
+                        }
+                    }
+                };
+
+                scan(state.trajectory);
+                state.experiments.forEach(exp => { if (exp.visible) scan(exp.trajectory); });
+
+                if (!Number.isFinite(xMin) || xMax - xMin < 1e-6) { xMin = 0; xMax = 1; }
+                if (!Number.isFinite(yMin) || yMax - yMin < 1e-6) { yMin = -1; yMax = 1; }
+
+                // 0선 포함 유도
+                if (yMin > 0) yMin = 0;
+                if (yMax < 0) yMax = 0;
+                const yPad = (yMax - yMin) * 0.12 || 0.2;
+                const xPad = def.xKey === 'x' ? (xMax - xMin) * 0.06 : 0;
+                this.bounds = {
+                    xMin: def.xKey === 't' ? 0 : xMin - xPad,
+                    xMax: xMax + xPad,
+                    yMin: yMin === 0 ? 0 : yMin - yPad,
+                    yMax: yMax === 0 ? 0 : yMax + yPad
+                };
+            },
+
+            draw() {
+                if (!this.ctx || !state.trajectory) return;
+                const ctx = this.ctx;
+                const W = this.w, H = this.h;
+                const { top, right, bottom, left } = this.pad;
+                const plotW = Math.max(10, W - left - right);
+                const plotH = Math.max(10, H - top - bottom);
+                const def = CHART_DEFS[state.activeChart];
+
+                this.computeBounds();
+                const { xMin, xMax, yMin, yMax } = this.bounds;
+                const mapX = (v) => left + ((v - xMin) / (xMax - xMin)) * plotW;
+                const mapY = (v) => top + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+
+                ctx.clearRect(0, 0, W, H);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, W, H);
+
+                // 1. 격자선 및 눈금 라벨
+                const xTicks = 5, yTicks = 5;
+                ctx.font = '11px Inter, Noto Sans KR, sans-serif';
+                ctx.fillStyle = '#64748b';
+
+                for (let i = 0; i <= yTicks; i++) {
+                    const yv = yMin + ((yMax - yMin) * i) / yTicks;
+                    const py = mapY(yv);
+                    if (state.showGrid) {
+                        ctx.strokeStyle = '#eceef2';
+                        ctx.lineWidth = 1;
+                        ctx.beginPath(); ctx.moveTo(left, py); ctx.lineTo(W - right, py); ctx.stroke();
+                    }
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(fmtNum(yv, Math.abs(yMax - yMin) < 1 ? 2 : 1), left - 8, py);
+                }
+
+                for (let i = 0; i <= xTicks; i++) {
+                    const xv = xMin + ((xMax - xMin) * i) / xTicks;
+                    const px = mapX(xv);
+                    if (state.showGrid) {
+                        ctx.strokeStyle = '#eceef2';
+                        ctx.lineWidth = 1;
+                        ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, H - bottom); ctx.stroke();
+                    }
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'top';
+                    ctx.fillText(fmtNum(xv, 2), px, H - bottom + 7);
+                }
+
+                // 2. 기준 0축 (굵게)
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 1.4;
+                if (yMin <= 0 && yMax >= 0) {
+                    const y0 = mapY(0);
+                    ctx.beginPath(); ctx.moveTo(left, y0); ctx.lineTo(W - right, y0); ctx.stroke();
+                }
+                if (xMin <= 0 && xMax >= 0) {
+                    const x0 = mapX(0);
+                    ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(x0, H - bottom); ctx.stroke();
+                }
+
+                // 테두리
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(left, top, plotW, plotH);
+
+                // 3. 분리 시점 기준선 (t축 그래프일 때)
+                if (def.xKey === 't' && state.trajectory.released) {
+                    const rx = mapX(state.trajectory.tRelease);
+                    ctx.save();
+                    ctx.setLineDash([5, 4]);
+                    ctx.strokeStyle = 'rgba(5,150,105,0.65)';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath(); ctx.moveTo(rx, top); ctx.lineTo(rx, H - bottom); ctx.stroke();
+                    ctx.fillStyle = '#047857';
+                    ctx.font = 'bold 10px Inter, Noto Sans KR, sans-serif';
+                    ctx.textAlign = rx > W - 90 ? 'right' : 'left';
+                    ctx.fillText('분리', rx + (rx > W - 90 ? -4 : 4), top + 10);
+                    ctx.restore();
+                }
+
+                // 4. 이전 실험 반투명 비교 곡선 (최대 3개)
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(left, top, plotW, plotH);
+                ctx.clip();
+
+                state.experiments.forEach(exp => {
+                    if (!exp.visible) return;
+                    const pts = exp.trajectory.points;
+                    if (pts.length < 2) return;
+                    ctx.save();
+                    ctx.globalAlpha = 0.45;
+                    ctx.strokeStyle = exp.color;
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash(exp.dash);
+                    // 다중 에너지 그래프에서는 대표 E만 겹쳐 표시하여 혼잡 방지
+                    const sList = state.activeChart === 'energy' ? [def.series[0]] : def.series;
+                    sList.forEach(s => {
+                        ctx.beginPath();
+                        for (let i = 0; i < pts.length; i++) {
+                            const px = mapX(pts[i][def.xKey]);
+                            const py = mapY(pts[i][s.key]);
+                            if (i === 0) ctx.moveTo(px, py);
+                            else ctx.lineTo(px, py);
+                        }
+                        ctx.stroke();
+                    });
+                    ctx.restore();
+                });
+
+                // 5. 현재 실험 전체 연한 가이드 곡선
+                const curPts = state.trajectory.points;
+                if (curPts.length >= 2) {
+                    def.series.forEach(s => {
+                        ctx.save();
+                        ctx.globalAlpha = 0.22;
+                        ctx.strokeStyle = s.color;
+                        ctx.lineWidth = s.width || 2.3;
+                        ctx.setLineDash(s.dash || []);
+                        ctx.beginPath();
+                        for (let i = 0; i < curPts.length; i++) {
+                            const px = mapX(curPts[i][def.xKey]);
+                            const py = mapY(curPts[i][s.key]);
+                            if (i === 0) ctx.moveTo(px, py);
+                            else ctx.lineTo(px, py);
+                        }
+                        ctx.stroke();
+                        ctx.restore();
+                    });
+
+                    // 6. 현재 시각 t까지 진행된 선명한 곡선
+                    const tNow = state.current ? state.current.t : 0;
+                    def.series.forEach(s => {
+                        ctx.save();
+                        ctx.strokeStyle = s.color;
+                        ctx.lineWidth = (s.width || 2.6);
+                        ctx.setLineDash(s.dash || []);
+                        ctx.beginPath();
+                        let started = false;
+                        for (let i = 0; i < curPts.length; i++) {
+                            if (curPts[i].t > tNow + 1e-6) break;
+                            const px = mapX(curPts[i][def.xKey]);
+                            const py = mapY(curPts[i][s.key]);
+                            if (!started) { ctx.moveTo(px, py); started = true; }
+                            else ctx.lineTo(px, py);
+                        }
+                        if (state.current && tNow > 0) {
+                            const pxNow = mapX(state.current[def.xKey]);
+                            const pyNow = mapY(state.current[s.key]);
+                            if (!started) ctx.moveTo(pxNow, pyNow);
+                            else ctx.lineTo(pxNow, pyNow);
+                        }
+                        ctx.stroke();
+                        ctx.restore();
+                    });
+                }
+
+                // 7. 마우스/터치 호버 보조선
+                if (this.hoverPt) {
+                    const hx = mapX(this.hoverPt[def.xKey]);
+                    ctx.save();
+                    ctx.strokeStyle = 'rgba(15,23,42,0.28)';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([3, 3]);
+                    ctx.beginPath(); ctx.moveTo(hx, top); ctx.lineTo(hx, H - bottom); ctx.stroke();
+                    ctx.restore();
+                }
+
+                ctx.restore();
+
+                // 8. 현재 시각 이동 마커 점
+                if (state.current) {
+                    def.series.forEach(s => {
+                        const mx = mapX(state.current[def.xKey]);
+                        const my = mapY(state.current[s.key]);
+                        ctx.save();
+                        ctx.fillStyle = s.color;
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 2.5;
+                        ctx.beginPath();
+                        ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.stroke();
+                        ctx.restore();
+                    });
+                }
+            }
+        };
+
+        /* =====================================================================
+           모듈 6: experimentManager (최대 3개 실험 기록, 표시 토글, 대표 지정)
+           ===================================================================== */
+        const experimentManager = {
+            saveCurrent(silentIfDuplicate = false) {
+                if (!state.isValid || !state.trajectory) return false;
+
+                // 동일 조건이 이미 저장된 경우 중복 알림
+                const p = state.params;
+                const dup = state.experiments.some(e =>
+                    e.params.k === p.k && e.params.m === p.m &&
+                    Math.abs(e.params.A - p.A) < 1e-4 &&
+                    e.params.dampingOn === p.dampingOn &&
+                    Math.abs(e.params.b - p.b) < 1e-4
+                );
+                if (dup) {
+                    if (!silentIfDuplicate) showToast('이미 동일한 조건의 실험 결과가 저장되어 있습니다.', 'info');
+                    return false;
+                }
+
+                if (state.experiments.length >= MAX_EXPERIMENTS) {
+                    showToast('최대 3개까지 비교할 수 있습니다. 기존 항목을 삭제하거나 비교표를 초기화하세요.', 'error');
+                    return false;
+                }
+
+                const idx = state.experiments.length;
+                const labels = ['A', 'B', 'C'];
+                const usedLabels = new Set(state.experiments.map(e => e.label));
+                const label = labels.find(l => !usedLabels.has(l)) || String(state.nextExpId);
+                const usedColorIdx = new Set(state.experiments.map(e => e.colorIdx));
+                let colorIdx = 0;
+                while (usedColorIdx.has(colorIdx) && colorIdx < 3) colorIdx++;
+                if (colorIdx >= 3) colorIdx = idx % 3;
+
+                const d = state.trajectory.derived;
+                state.experiments.push({
+                    id: state.nextExpId++,
+                    label,
+                    colorIdx,
+                    color: EXP_COLORS[colorIdx],
+                    dash: EXP_DASHES[colorIdx],
+                    params: { ...state.params },
+                    trajectory: state.trajectory,
+                    aMax: state.trajectory.aMaxSim,
+                    vMax: state.trajectory.vMaxSim,
+                    T: d.T,
+                    E0: d.E0,
+                    visible: true,
+                    primary: state.experiments.length === 0
+                });
+
+                this.renderTable();
+                chartManager.updateMeta();
+                chartManager.draw();
+                if (!silentIfDuplicate) showToast(`실험 ${label} 결과가 비교표에 저장되었습니다.`, 'success');
+                return true;
+            },
+
+            toggleVisible(id) {
+                const exp = state.experiments.find(e => e.id === id);
+                if (!exp) return;
+                exp.visible = !exp.visible;
+                this.renderTable();
+                chartManager.updateMeta();
+                chartManager.draw();
+            },
+
+            setPrimary(id) {
+                state.experiments.forEach(e => { e.primary = (e.id === id); });
+                this.renderTable();
+            },
+
+            loadParams(id) {
+                if (state.controlsLocked) {
+                    showToast('실행 중에는 조건을 불러올 수 없습니다. 먼저 정지하거나 처음부터를 누르세요.', 'error');
+                    return;
+                }
+                const exp = state.experiments.find(e => e.id === id);
+                if (!exp) return;
+                uiController.setLockMode('compress');
+                document.getElementById('slider-k').value = exp.params.k;
+                document.getElementById('slider-m').value = exp.params.m;
+                document.getElementById('slider-A').value = exp.params.A;
+                uiController.setDampingMode(exp.params.dampingOn);
+                document.getElementById('slider-b').value = exp.params.b;
+                uiController.recomputeFromInputs();
+                showToast(`실험 ${exp.label} 조건을 불러왔습니다.`, 'success');
+            },
+
+            remove(id) {
+                state.experiments = state.experiments.filter(e => e.id !== id);
+                this.renderTable();
+                chartManager.updateMeta();
+                chartManager.draw();
+            },
+
+            clearAll() {
+                state.experiments = [];
+                this.renderTable();
+                chartManager.updateMeta();
+                chartManager.draw();
+                showToast('비교표를 초기화했습니다.', 'info');
+            },
+
+            renderTable() {
+                const body = document.getElementById('exp-table-body');
+                const badge = document.getElementById('exp-count-badge');
+                if (badge) badge.textContent = `${state.experiments.length} / ${MAX_EXPERIMENTS}`;
+                if (!body) return;
+
+                if (state.experiments.length === 0) {
+                    body.innerHTML = `
+                        <tr>
+                            <td colspan="9" class="text-center text-slate-500 py-6">
+                                상자를 열어 운동을 완료하거나 <strong>‘실험 결과 저장’</strong> 버튼을 눌러 비교할 결과를 기록하세요. (최대 3개)
+                            </td>
+                        </tr>`;
+                    return;
+                }
+
+                body.innerHTML = state.experiments.map(exp => {
+                    const p = exp.params;
+                    const modeTag = p.dampingOn ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 ml-1">감쇠 ${p.b.toFixed(2)}</span>` : '';
+                    return `
+                        <tr class="${exp.primary ? 'primary-row' : ''}">
+                            <td class="text-center font-bold">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${exp.color};"></span>
+                                    <span>${exp.primary ? '★ ' : ''}실험 ${exp.label}</span>
+                                    ${modeTag}
+                                </span>
+                            </td>
+                            <td class="text-right"><span class="math-inline" data-tex="${p.k}">${p.k}</span></td>
+                            <td class="text-right"><span class="math-inline" data-tex="${p.m.toFixed(2)}">${p.m.toFixed(2)}</span></td>
+                            <td class="text-right"><span class="math-inline" data-tex="${p.A.toFixed(2)}">${p.A.toFixed(2)}</span></td>
+                            <td class="text-right"><span class="math-inline" data-tex="${fmtNum(exp.aMax)}">${fmtNum(exp.aMax)}</span></td>
+                            <td class="text-right"><span class="math-inline" data-tex="${fmtNum(exp.vMax)}">${fmtNum(exp.vMax)}</span></td>
+                            <td class="text-right"><span class="math-inline" data-tex="${fmtNum(exp.T)}">${fmtNum(exp.T)}</span></td>
+                            <td class="text-right"><span class="math-inline" data-tex="${fmtNum(exp.E0)}">${fmtNum(exp.E0)}</span></td>
+                            <td class="text-center">
+                                <div class="inline-flex items-center gap-1">
+                                    <button type="button" data-action="toggle" data-id="${exp.id}" class="ssb-btn ssb-btn-secondary ssb-btn-sm">${exp.visible ? '숨기기' : '표시'}</button>
+                                    <button type="button" data-action="load" data-id="${exp.id}" class="ssb-btn ssb-btn-secondary ssb-btn-sm">불러오기</button>
+                                    <button type="button" data-action="primary" data-id="${exp.id}" class="ssb-btn ssb-btn-secondary ssb-btn-sm" title="대표 실험 지정">${exp.primary ? '대표됨' : '대표'}</button>
+                                    <button type="button" data-action="delete" data-id="${exp.id}" class="ssb-btn ssb-btn-danger-ghost ssb-btn-sm">삭제</button>
+                                </div>
+                            </td>
+                        </tr>`;
+                }).join('');
+
+                katexManager.renderAll(body);
+            }
+        };
+
+        /* =====================================================================
+           모듈 7: uiController (UI 이벤트, 시간 슬라이더, 애니메이션 루프)
+           ===================================================================== */
+        const uiController = {
+            init() {
+                this.bindEvents();
+                this.recomputeFromInputs();
+                this.updateConclusionPreview();
+                katexManager.renderAll(document);
+            },
+
+            bindEvents() {
+                // 공식 카드 토글
+                document.getElementById('btn-toggle-formula').addEventListener('click', (e) => {
+                    const sheet = document.getElementById('formula-sheet');
+                    const open = sheet.classList.toggle('hidden');
+                    e.currentTarget.setAttribute('aria-expanded', String(!open));
+                    e.currentTarget.textContent = open ? '핵심 공식 보기' : '핵심 공식 접기';
+                    if (!open) katexManager.renderAll(sheet);
+                });
+
+                // 조건 초기화
+                document.getElementById('btn-reset-cond').addEventListener('click', () => this.resetAllConditions());
+
+                // 용수철 선택 카드
+                ['A', 'B', 'C'].forEach(key => {
+                    document.getElementById(`spring-btn-${key}`).addEventListener('click', () => {
+                        if (state.controlsLocked) return;
+                        const kVal = parseInt(document.getElementById(`spring-btn-${key}`).dataset.k, 10);
+                        document.getElementById('slider-k').value = kVal;
+                        this.recomputeFromInputs();
+                    });
+                });
+
+                // 조건 고정 모드 버튼
+                ['compress', 'force', 'energy'].forEach(mode => {
+                    document.getElementById(`lock-${mode}`).addEventListener('click', () => {
+                        if (state.controlsLocked) return;
+                        this.setLockMode(mode);
+                        this.recomputeFromInputs();
+                    });
+                });
+
+                // 운동 모드 토글 (이상적 / 감쇠)
+                document.getElementById('mode-ideal').addEventListener('click', () => {
+                    if (state.controlsLocked) return;
+                    this.setDampingMode(false);
+                    this.recomputeFromInputs();
+                });
+                document.getElementById('mode-damped').addEventListener('click', () => {
+                    if (state.controlsLocked) return;
+                    this.setDampingMode(true);
+                    this.recomputeFromInputs();
+                });
+
+                // 물리 슬라이더
+                ['slider-k', 'slider-m', 'slider-A', 'slider-force', 'slider-energy', 'slider-b'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (!el) return;
+                    el.addEventListener('input', () => {
+                        if (state.controlsLocked) return;
+                        this.recomputeFromInputs();
+                    });
+                });
+
+                // 시간 슬라이더 및 미세 이동 버튼
+                const tSlider = document.getElementById('time-slider');
+                tSlider.addEventListener('input', (e) => this.seekToTime(parseFloat(e.target.value)));
+                document.getElementById('btn-step-back').addEventListener('click', () => this.seekToTime(state.time - 0.01));
+                document.getElementById('btn-step-fwd').addEventListener('click', () => this.seekToTime(state.time + 0.01));
+                document.getElementById('btn-step-release').addEventListener('click', () => {
+                    if (!state.trajectory) return;
+                    if (!state.trajectory.released) {
+                        showToast('현재 감쇠 조건에서는 용수철과 분리되지 않습니다.', 'info');
+                        return;
+                    }
+                    this.seekToTime(state.trajectory.tRelease);
+                });
+
+                // 제어 버튼
+                document.getElementById('btn-play').addEventListener('click', () => this.togglePlay());
+                document.getElementById('btn-restart').addEventListener('click', () => this.restartSimulation());
+                document.getElementById('btn-save-exp').addEventListener('click', () => experimentManager.saveCurrent(false));
+
+                // 배속 버튼
+                document.querySelectorAll('[data-speed]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        state.speed = parseFloat(btn.dataset.speed);
+                        document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('active', b === btn));
+                    });
+                });
+
+                // 그래프 탭
+                document.querySelectorAll('#graph-tabs .graph-tab').forEach(tab => {
+                    tab.addEventListener('click', () => {
+                        state.activeChart = tab.dataset.chart;
+                        document.querySelectorAll('#graph-tabs .graph-tab').forEach(t => {
+                            const active = t === tab;
+                            t.classList.toggle('active', active);
+                            t.setAttribute('aria-selected', String(active));
+                        });
+                        chartManager.updateMeta();
+                        chartManager.draw();
+                    });
+                });
+
+                // 격자선 토글 및 그래프 초기화
+                document.getElementById('toggle-grid').addEventListener('change', (e) => {
+                    state.showGrid = e.target.checked;
+                    chartManager.draw();
+                });
+                document.getElementById('btn-clear-chart').addEventListener('click', () => {
+                    state.experiments.forEach(exp => { exp.visible = false; });
+                    experimentManager.renderTable();
+                    chartManager.updateMeta();
+                    chartManager.draw();
+                    showToast('비교 곡선을 숨기고 현재 실험 그래프만 표시합니다.', 'info');
+                });
+
+                // 비교표 이벤트 위임
+                document.getElementById('exp-table-body').addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-action]');
+                    if (!btn) return;
+                    const id = parseInt(btn.dataset.id, 10);
+                    const action = btn.dataset.action;
+                    if (action === 'toggle') experimentManager.toggleVisible(id);
+                    else if (action === 'load') experimentManager.loadParams(id);
+                    else if (action === 'primary') experimentManager.setPrimary(id);
+                    else if (action === 'delete') experimentManager.remove(id);
+                });
+                document.getElementById('btn-clear-exp').addEventListener('click', () => experimentManager.clearAll());
+
+                // 최종 결론 입력 및 복사 (document.execCommand 안전 사용)
+                document.getElementById('conc-blank-1').addEventListener('input', () => this.updateConclusionPreview());
+                document.getElementById('conc-blank-2').addEventListener('input', () => this.updateConclusionPreview());
+                document.getElementById('btn-copy-conc').addEventListener('click', () => this.copyConclusion());
+
+                // 키보드 단축키
+                window.addEventListener('keydown', (e) => {
+                    const tag = (e.target.tagName || '').toUpperCase();
+                    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+                    if (e.code === 'Space') {
+                        e.preventDefault();
+                        this.togglePlay();
+                    } else if (e.key === 'r' || e.key === 'R') {
+                        this.restartSimulation();
+                    } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        this.seekToTime(state.time - 0.01);
+                    } else if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        this.seekToTime(state.time + 0.01);
+                    }
+                });
+
+                // 창 크기 변경 시 두 캔버스 재조정
+                let resizeTimer = null;
+                window.addEventListener('resize', () => {
+                    if (resizeTimer) clearTimeout(resizeTimer);
+                    resizeTimer = setTimeout(() => {
+                        renderer.resize();
+                        renderer.updateCamera(1, true);
+                        renderer.draw();
+                        chartManager.resize();
+                        chartManager.draw();
+                    }, 60);
+                });
+            },
+
+            setLockMode(mode) {
+                state.lockMode = mode;
+                ['compress', 'force', 'energy'].forEach(m => {
+                    document.getElementById(`lock-${m}`).classList.toggle('active', m === mode);
+                });
+                document.getElementById('group-force').classList.toggle('hidden', mode !== 'force');
+                document.getElementById('group-energy').classList.toggle('hidden', mode !== 'energy');
+                document.getElementById('row-A-calc').classList.toggle('hidden', mode === 'compress');
+                document.getElementById('slider-A').disabled = state.controlsLocked || (mode !== 'compress');
+
+                if (mode === 'force') {
+                    const f = clamp(Math.round(state.params.k * state.params.A * 2) / 2, 1.0, 25.0);
+                    document.getElementById('slider-force').value = f;
+                } else if (mode === 'energy') {
+                    const e0 = clamp(0.5 * state.params.k * state.params.A * state.params.A, 0.05, 3.00);
+                    document.getElementById('slider-energy').value = e0.toFixed(2);
+                }
+            },
+
+            setDampingMode(on) {
+                state.params.dampingOn = on;
+                document.getElementById('mode-ideal').classList.toggle('active', !on);
+                document.getElementById('mode-damped').classList.toggle('active', on);
+                const sliderB = document.getElementById('slider-b');
+                sliderB.disabled = state.controlsLocked || !on;
+                document.getElementById('b-status-tag').textContent = on ? '(활성)' : '(비활성)';
+                if (on && parseFloat(sliderB.value) === 0) sliderB.value = '0.20';
+            },
+
+            syncSpringCardHighlight(k) {
+                const map = { A: 20, B: 50, C: 100 };
+                ['A', 'B', 'C'].forEach(key => {
+                    const el = document.getElementById(`spring-btn-${key}`);
+                    const active = k === map[key];
+                    el.classList.remove('active-A', 'active-B', 'active-C');
+                    if (active) el.classList.add(`active-${key}`);
+                    el.setAttribute('aria-pressed', String(active));
+                });
+            },
+
+            setControlsLocked(locked) {
+                state.controlsLocked = locked;
+                document.getElementById('lock-status-pill').classList.toggle('hidden', !locked);
+                document.getElementById('slider-k').disabled = locked;
+                document.getElementById('slider-m').disabled = locked;
+                document.getElementById('slider-A').disabled = locked || state.lockMode !== 'compress';
+                document.getElementById('slider-force').disabled = locked;
+                document.getElementById('slider-energy').disabled = locked;
+                document.getElementById('slider-b').disabled = locked || !state.params.dampingOn;
+                document.querySelectorAll('.spring-card, #lock-compress, #lock-force, #lock-energy, #mode-ideal, #mode-damped').forEach(el => {
+                    el.disabled = locked;
+                });
+            },
+
+            setPlayButtonMode(mode) {
+                const btn = document.getElementById('btn-play');
+                btn.classList.remove('ssb-btn-primary', 'ssb-btn-pause');
+                if (!state.isValid) {
+                    btn.disabled = true;
+                    btn.textContent = '조건 확인 필요';
+                    btn.classList.add('ssb-btn-primary');
+                    return;
+                }
+                if (mode === 'open') {
+                    btn.disabled = false; btn.textContent = '상자 열기'; btn.classList.add('ssb-btn-primary');
+                } else if (mode === 'pause') {
+                    btn.disabled = false; btn.textContent = '일시 정지'; btn.classList.add('ssb-btn-pause');
+                } else if (mode === 'resume') {
+                    btn.disabled = false; btn.textContent = '계속'; btn.classList.add('ssb-btn-primary');
+                } else if (mode === 'ended') {
+                    btn.disabled = true; btn.textContent = '운동 종료'; btn.classList.add('ssb-btn-primary');
+                }
+            },
+
+            setStatusBadge(text, tone = 'slate') {
+                const badge = document.getElementById('sim-status-badge');
+                if (!badge) return;
+                const tones = {
+                    slate:  'bg-white/92 border-slate-200 text-slate-700',
+                    blue:   'bg-blue-50 border-blue-200 text-blue-700',
+                    purple: 'bg-purple-50 border-purple-200 text-purple-700',
+                    green:  'bg-emerald-50 border-emerald-200 text-emerald-700',
+                    orange: 'bg-orange-50 border-orange-200 text-orange-700'
+                };
+                badge.textContent = text;
+                badge.className = `absolute top-3 right-3 px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-sm pointer-events-none ${tones[tone] || tones.slate}`;
+            },
+
+            /** 입력값 읽기 → 예외 검사 → 전체 궤적 재계산 → 모든 화면 요소 동기화 */
+            recomputeFromInputs() {
+                this.stopLoop();
+                const k = parseFloat(document.getElementById('slider-k').value);
+                const m = parseFloat(document.getElementById('slider-m').value);
+                const b = parseFloat(document.getElementById('slider-b').value);
+                let A = parseFloat(document.getElementById('slider-A').value);
+                let error = '';
+
+                if (!(k > 0)) error = '용수철 상수 k는 0보다 커야 합니다.';
+                else if (!(m > 0)) error = '인형의 질량 m은 0보다 커야 합니다.';
+
+                if (!error && state.lockMode === 'force') {
+                    const fPush = parseFloat(document.getElementById('slider-force').value);
+                    state.fixedForce = fPush;
+                    katexManager.render(document.getElementById('val-force'), `${fPush.toFixed(2)}\\,\\mathrm{N}`);
+                    A = fPush / k;
+                    if (A < MIN_A - 1e-6 || A > MAX_A + 1e-6) {
+                        error = `고정 압축력(${fPush.toFixed(1)} N)에서 계산된 압축 거리 A = ${A.toFixed(2)} m가 허용 범위(${MIN_A.toFixed(2)}~${MAX_A.toFixed(2)} m)를 벗어났습니다.`;
+                    }
+                    document.getElementById('slider-A').value = clamp(A, MIN_A, MAX_A).toFixed(2);
+                } else if (!error && state.lockMode === 'energy') {
+                    const e0 = parseFloat(document.getElementById('slider-energy').value);
+                    state.fixedEnergy = e0;
+                    katexManager.render(document.getElementById('val-energy'), `${e0.toFixed(2)}\\,\\mathrm{J}`);
+                    A = Math.sqrt((2 * e0) / k);
+                    if (A < MIN_A - 1e-6 || A > MAX_A + 1e-6) {
+                        error = `고정 에너지(${e0.toFixed(2)} J)에서 계산된 압축 거리 A = ${A.toFixed(2)} m가 허용 범위(${MIN_A.toFixed(2)}~${MAX_A.toFixed(2)} m)를 벗어났습니다.`;
+                    }
+                    document.getElementById('slider-A').value = clamp(A, MIN_A, MAX_A).toFixed(2);
+                }
+
+                state.isValid = !error;
+                state.validationError = error;
+
+                const alertEl = document.getElementById('validation-alert');
+                alertEl.textContent = error;
+                alertEl.classList.toggle('hidden', !error);
+
+                state.params.k = k;
+                state.params.m = m;
+                state.params.A = clamp(A, MIN_A, MAX_A);
+                state.params.b = state.params.dampingOn ? b : 0;
+
+                // 라벨 KaTeX 갱신
+                this.syncSpringCardHighlight(k);
+                katexManager.render(document.getElementById('val-k'), `${k}\\,\\mathrm{N/m}`);
+                katexManager.render(document.getElementById('val-m'), `${m.toFixed(2)}\\,\\mathrm{kg}`);
+                katexManager.render(document.getElementById('val-A'), `${A.toFixed(2)}\\,\\mathrm{m}`, false, `${A.toFixed(2)} m`);
+                katexManager.render(document.getElementById('val-b'), `${state.params.b.toFixed(2)}\\,\\mathrm{N\\cdot s/m}`);
+
+                // 유효한 경우에만 궤적 갱신
+                state.trajectory = physicsModel.buildTrajectory(state.params);
+                state.status = 'ready';
+                state.hasRecordedRun = false;
+                state.time = 0;
+                state.openElapsed = 0;
+                state.settleElapsed = 0;
+                state.lidAngle = 0;
+                state.latchRetract = 0;
+                state.springVisualOffset = 0;
+                state.dollSquash = 1;
+                state.separationFlash = 0;
+                state.peakReachedY = 0;
+                state.trail = [];
+                state.current = physicsModel.sampleAtTime(state.trajectory, 0);
+
+                this.updateCalcPreview();
+                this.updateTimeSliderConfig();
+                this.setPlayButtonMode('open');
+                this.setStatusBadge(state.isValid ? '준비 완료' : '범위 초과', state.isValid ? 'slate' : 'orange');
+                this.updateRealtimePanel(true);
+                renderer.updateCamera(1, true);
+                renderer.draw();
+                chartManager.updateMeta();
+                chartManager.draw();
+            },
+
+            updateCalcPreview() {
+                const container = document.getElementById('calc-preview');
+                if (!container || !state.trajectory) return;
+                const { k, m, A } = state.params;
+                const d = state.trajectory.derived;
+                const lines = [
+                    `a_{\\max}=\\frac{kA}{m}=\\frac{(${k})(${A.toFixed(2)})}{${m.toFixed(2)}}=${fmtNum(d.aMax)}\\,\\mathrm{m/s^2}`,
+                    `v_{\\max}=A\\sqrt{\\frac{k}{m}}\\approx${fmtNum(d.vMax)}\\,\\mathrm{m/s}`,
+                    `T=2\\pi\\sqrt{\\frac{m}{k}}\\approx${fmtNum(d.T)}\\,\\mathrm{s}`,
+                    `E=\\frac{1}{2}kA^2=${fmtNum(d.E0)}\\,\\mathrm{J}`
+                ];
+                container.innerHTML = lines.map(tex => `<div class="math-inline block py-0.5" data-tex="${tex}"></div>`).join('');
+                if (state.params.dampingOn && state.params.b > 0) {
+                    const note = document.createElement('div');
+                    note.className = 'text-[11px] font-semibold text-orange-700 pt-1 border-t border-slate-200';
+                    note.textContent = state.trajectory.released
+                        ? `감쇠 적용 시 분리 속력 ≈ ${fmtNum(state.trajectory.vRelease)} m/s, 최고 높이 ≈ ${fmtNum(state.trajectory.peakY)} m`
+                        : '감쇠가 커서 용수철이 인형을 분리시키지 못하고 상자 안에서 멈춥니다.';
+                    container.appendChild(note);
+                }
+                katexManager.renderAll(container);
+            },
+
+            updateTimeSliderConfig() {
+                const slider = document.getElementById('time-slider');
+                const traj = state.trajectory;
+                if (!slider || !traj) return;
+                slider.min = '0';
+                slider.max = traj.totalTime.toFixed(4);
+                slider.step = '0.001';
+                slider.value = state.time.toFixed(4);
+
+                const tick = document.getElementById('release-tick');
+                const relWrap = document.getElementById('release-label-wrap');
+                if (traj.released) {
+                    const pct = clamp((traj.tRelease / traj.totalTime) * 100, 0, 100);
+                    tick.style.display = 'block';
+                    tick.style.left = `${pct.toFixed(2)}%`;
+                    relWrap.style.opacity = '1';
+                    katexManager.render(document.getElementById('time-slider-release'), `t = ${fmtNum(traj.tRelease)}\\,\\mathrm{s}`);
+                } else {
+                    tick.style.display = 'none';
+                    relWrap.style.opacity = '0.35';
+                    katexManager.render(document.getElementById('time-slider-release'), `\\text{분리 안 됨}`);
+                }
+
+                katexManager.render(document.getElementById('time-slider-max'), `${fmtNum(traj.totalTime)}\\,\\mathrm{s}`);
+                katexManager.render(document.getElementById('time-slider-max-label'), `${fmtNum(traj.totalTime)}\\,\\mathrm{s}`);
+                this.updateTimeSliderUI(state.time, true);
+            },
+
+            updateTimeSliderUI(t, forceKatex = false) {
+                const slider = document.getElementById('time-slider');
+                const traj = state.trajectory;
+                if (!slider || !traj) return;
+                const clampedT = clamp(t, 0, traj.totalTime);
+                slider.value = clampedT.toFixed(4);
+
+                const progPct = (clampedT / traj.totalTime) * 100;
+                const relPct = traj.released ? (traj.tRelease / traj.totalTime) * 100 : 100;
+                if (progPct < relPct) {
+                    slider.style.background = `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${progPct}%, #ddd6fe ${progPct}%, #ddd6fe ${relPct}%, #bbf7d0 ${relPct}%, #bbf7d0 100%)`;
+                } else {
+                    slider.style.background = `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${progPct}%, #bbf7d0 ${progPct}%, #bbf7d0 100%)`;
+                }
+
+                const phaseBadge = document.getElementById('time-phase-badge');
+                if (clampedT <= 0.0005) {
+                    phaseBadge.textContent = '준비';
+                    phaseBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700';
+                } else if (!traj.released && clampedT >= traj.totalTime - 0.001) {
+                    phaseBadge.textContent = '감쇠 정지';
+                    phaseBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800';
+                } else if (traj.released && Math.abs(clampedT - traj.tRelease) < 0.003) {
+                    phaseBadge.textContent = '분리 순간';
+                    phaseBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+                } else if (!traj.released || clampedT < traj.tRelease) {
+                    phaseBadge.textContent = '탄성 가속 (접촉 중)';
+                    phaseBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800';
+                } else if (clampedT >= traj.totalTime - 0.001) {
+                    phaseBadge.textContent = '착지 순간';
+                    phaseBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-300 text-slate-800';
+                } else {
+                    phaseBadge.textContent = '분리 후 연직 운동';
+                    phaseBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+                }
+
+                if (forceKatex) {
+                    katexManager.render(document.getElementById('time-slider-val'), `${fmtNum(clampedT)}\\,\\mathrm{s}`);
+                }
+            },
+
+            updateRealtimePanel(force = false) {
+                const now = performance.now();
+                if (!force && now - state.lastRtUpdateMs < 45) return;
+                state.lastRtUpdateMs = now;
+                const p = state.current;
+                if (!p) return;
+
+                katexManager.render(document.getElementById('rt-time'), `t = ${fmtNum(p.t)}\\,\\mathrm{s}`);
+                katexManager.render(document.getElementById('rt-x'), `${fmtNum(p.x)}\\,\\mathrm{m}`);
+                katexManager.render(document.getElementById('rt-v'), `${fmtNum(p.v)}\\,\\mathrm{m/s}`);
+                katexManager.render(document.getElementById('rt-a'), `${fmtNum(p.a)}\\,\\mathrm{m/s^2}`);
+                katexManager.render(document.getElementById('rt-F'), `${fmtNum(p.F)}\\,\\mathrm{N}`);
+                katexManager.render(document.getElementById('rt-Us'), `${fmtNum(p.Us)}\\,\\mathrm{J}`);
+                katexManager.render(document.getElementById('rt-K'), `${fmtNum(p.K)}\\,\\mathrm{J}`);
+                katexManager.render(document.getElementById('rt-E'), `${fmtNum(p.E)}\\,\\mathrm{J}`);
+                katexManager.render(document.getElementById('time-slider-val'), `${fmtNum(p.t)}\\,\\mathrm{s}`);
+
+                const inFlight = state.trajectory.released && p.t > state.trajectory.tRelease + 1e-6;
+                document.getElementById('rt-ug-row').classList.toggle('hidden', !inFlight);
+                if (inFlight) {
+                    katexManager.render(document.getElementById('rt-ug-val'), `${fmtNum(p.Ug)}\\,\\mathrm{J}`);
+                }
+
+                const noteEl = document.getElementById('rt-mode-note');
+                const noteTex = inFlight
+                    ? 'E = K + U_{\\mathrm{g}}'
+                    : 'E = U_{\\mathrm{s}} + K';
+                noteEl.innerHTML = `${inFlight ? '분리 후' : '접촉 중'}: <span class="math-inline" data-tex="${noteTex}"></span>`;
+                katexManager.renderAll(noteEl);
+
+                // 에너지 전환 막대
+                const E0 = Math.max(1e-6, state.trajectory.E0);
+                const pUs = clamp((p.Us / E0) * 100, 0, 100);
+                const pK = clamp((p.K / E0) * 100, 0, 100);
+                const pUg = clamp((p.Ug / E0) * 100, 0, 100);
+                const pLoss = clamp(100 - pUs - pK - pUg, 0, 100);
+                document.getElementById('energy-bar-Us').style.width = `${pUs.toFixed(1)}%`;
+                document.getElementById('energy-bar-K').style.width = `${pK.toFixed(1)}%`;
+                document.getElementById('energy-bar-Ug').style.width = `${pUg.toFixed(1)}%`;
+                document.getElementById('energy-bar-loss').style.width = `${pLoss.toFixed(1)}%`;
+            },
+
+            applyVisualEffectsForTime(t) {
+                const traj = state.trajectory;
+                const p = state.current;
+                if (t <= 0.0005) {
+                    state.lidAngle = 0;
+                    state.latchRetract = 0;
+                    state.springVisualOffset = 0;
+                    state.dollSquash = 1;
+                    state.separationFlash = 0;
+                    state.peakReachedY = 0;
+                    return;
+                }
+                state.lidAngle = -2.02;
+                state.latchRetract = 1;
+
+                if (!traj.released || t < traj.tRelease) {
+                    state.springVisualOffset = 0;
+                    state.dollSquash = 1 - 0.06 * clamp(p.a / 45, 0, 1);
+                    state.separationFlash = 0;
+                    state.peakReachedY = 0;
+                } else {
+                    const tp = Math.max(0, t - traj.tRelease);
+                    // 분리 후 상판이 인형을 뚫지 않는 범위에서 자연스럽게 감쇠 진동
+                    const omegaSpring = 26 + Math.sqrt(state.params.k) * 1.4;
+                    const dampSpring = 11 + Math.sqrt(state.params.k) * 0.35;
+                    const rawAmp = Math.min(0.032, traj.vRelease / omegaSpring);
+                    const rawPlate = rawAmp * Math.sin(omegaSpring * tp) * Math.exp(-dampSpring * tp);
+                    state.springVisualOffset = p.x > 0.004 ? Math.min(rawPlate, p.x - 0.003) : Math.min(rawPlate, p.x);
+
+                    const speedRatio = clamp(Math.abs(p.v) / Math.max(1, traj.vRelease), 0, 1);
+                    state.dollSquash = 1 + 0.07 * speedRatio;
+                    state.separationFlash = Math.max(0, 1 - tp / 0.16);
+                    // t 시점까지의 최고 도달 높이
+                    const tApex = traj.vRelease / G;
+                    if (state.params.b <= 1e-9 && tp >= tApex) state.peakReachedY = traj.peakY;
+                    else {
+                        let pk = 0;
+                        for (let i = 0; i < traj.points.length; i++) {
+                            if (traj.points[i].t > t) break;
+                            if (traj.points[i].x > pk) pk = traj.points[i].x;
+                        }
+                        state.peakReachedY = pk;
+                    }
+                }
+            },
+
+            /** 시간 슬라이더 / 화살표 키로 임의 시점 t 탐색 */
+            seekToTime(rawT) {
+                if (!state.trajectory) return;
+                this.stopLoop();
+
+                let t = clamp(rawT, 0, state.trajectory.totalTime);
+                if (t <= 0.0004) t = 0;
+                if (t >= state.trajectory.totalTime - 0.0005) t = state.trajectory.totalTime;
+
+                state.time = t;
+                state.trail = [];
+                state.current = physicsModel.sampleAtTime(state.trajectory, t);
+                this.applyVisualEffectsForTime(t);
+
+                if (t === 0) {
+                    state.status = 'ready';
+                    this.setControlsLocked(false);
+                    this.setPlayButtonMode('open');
+                    this.setStatusBadge('준비 완료', 'slate');
+                } else if (t >= state.trajectory.totalTime) {
+                    state.status = 'ended';
+                    this.setControlsLocked(false);
+                    this.setPlayButtonMode('ended');
+                    this.setStatusBadge(state.trajectory.released ? '착지 완료' : '감쇠 정지', 'slate');
+                } else {
+                    state.status = 'paused';
+                    this.setControlsLocked(true);
+                    this.setPlayButtonMode('resume');
+                    this.setStatusBadge('시간 탐색 중', 'orange');
+                }
+
+                this.updateTimeSliderUI(t, true);
+                this.updateRealtimePanel(true);
+                renderer.updateCamera(1, true);
+                renderer.draw();
+                chartManager.draw();
+            },
+
+            togglePlay() {
+                if (!state.isValid) {
+                    showToast(state.validationError || '입력 조건을 확인해 주세요.', 'error');
+                    return;
+                }
+                if (state.status === 'ready') {
+                    state.status = 'opening';
+                    state.openElapsed = 0;
+                    state.hasRecordedRun = false;
+                    this.setControlsLocked(true);
+                    this.setPlayButtonMode('pause');
+                    this.setStatusBadge('뚜껑 열림', 'blue');
+                    lastFrameTs = performance.now();
+                    animId = requestAnimationFrame((ts) => this.loop(ts));
+                } else if (state.status === 'opening' || state.status === 'running') {
+                    state.status = 'paused';
+                    this.stopLoop();
+                    this.setPlayButtonMode('resume');
+                    this.setStatusBadge('일시 정지', 'orange');
+                    this.updateRealtimePanel(true);
+                    this.updateTimeSliderUI(state.time, true);
+                    renderer.draw();
+                } else if (state.status === 'paused') {
+                    state.status = 'running';
+                    state.lidAngle = -2.02;
+                    state.latchRetract = 1;
+                    this.setControlsLocked(true);
+                    this.setPlayButtonMode('pause');
+                    this.setStatusBadge(
+                        state.trajectory.released && state.time >= state.trajectory.tRelease ? '분리 · 연직 운동' : '탄성 가속 중',
+                        state.trajectory.released && state.time >= state.trajectory.tRelease ? 'green' : 'purple'
+                    );
+                    lastFrameTs = performance.now();
+                    animId = requestAnimationFrame((ts) => this.loop(ts));
+                }
+            },
+
+            stopLoop() {
+                if (animId !== null) {
+                    cancelAnimationFrame(animId);
+                    animId = null;
+                }
+            },
+
+            restartSimulation() {
+                this.stopLoop();
+                this.setControlsLocked(false);
+                this.recomputeFromInputs();
+            },
+
+            resetAllConditions() {
+                this.stopLoop();
+                this.setControlsLocked(false);
+                this.setLockMode('compress');
+                this.setDampingMode(false);
+                document.getElementById('slider-k').value = '50';
+                document.getElementById('slider-m').value = '0.30';
+                document.getElementById('slider-A').value = '0.15';
+                document.getElementById('slider-b').value = '0.00';
+                this.recomputeFromInputs();
+                showToast('기본 실험 조건으로 초기화했습니다.', 'info');
+            },
+
+            /** 메인 애니메이션 루프 (경과 시간 클램프로 탭 복귀 점프 방지) */
+            loop(ts) {
+                const rawDt = clamp((ts - lastFrameTs) / 1000, 0, 0.05);
+                lastFrameTs = ts;
+
+                if (state.status === 'opening') {
+                    const openDur = prefersReducedMotion() ? 0.08 : 0.24;
+                    state.openElapsed += rawDt;
+                    const p = clamp(state.openElapsed / openDur, 0, 1);
+                    // 뚜껑 탄력 회전 (easeOutBack)
+                    const c1 = 1.6, c3 = c1 + 1;
+                    const eased = prefersReducedMotion() ? p : (1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2));
+                    state.lidAngle = -2.02 * eased;
+                    state.latchRetract = clamp(p * 1.4, 0, 1);
+                    renderer.draw();
+
+                    if (p >= 1) {
+                        state.status = 'running';
+                        state.lidAngle = -2.02;
+                        state.latchRetract = 1;
+                        this.setStatusBadge('탄성 가속 중', 'purple');
+                    }
+                    animId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+                    return;
+                }
+
+                if (state.status === 'running') {
+                    const simDt = rawDt * state.speed;
+                    const nextT = Math.min(state.trajectory.totalTime, state.time + simDt);
+                    state.time = nextT;
+                    state.current = physicsModel.sampleAtTime(state.trajectory, nextT);
+                    this.applyVisualEffectsForTime(nextT);
+
+                    // 잔상 업데이트
+                    if (!prefersReducedMotion() && state.current.x > 0.005) {
+                        state.trail.push({ x: state.current.x, alpha: 1 });
+                        if (state.trail.length > 14) state.trail.shift();
+                    }
+                    state.trail.forEach(tr => { tr.alpha = Math.max(0, tr.alpha - rawDt * 2.8); });
+
+                    // 상태 배지
+                    if (state.trajectory.released && nextT >= state.trajectory.tRelease) {
+                        this.setStatusBadge(state.current.v >= 0 ? '분리 · 상승' : '분리 · 하강', 'green');
+                    } else {
+                        this.setStatusBadge('탄성 가속 중', 'purple');
+                    }
+
+                    renderer.updateCamera(rawDt, false);
+                    this.updateTimeSliderUI(nextT, false);
+                    this.updateRealtimePanel(false);
+                    renderer.draw();
+                    chartManager.draw();
+
+                    if (nextT >= state.trajectory.totalTime - 1e-6) {
+                        // 종료 순간 정확한 값 강제 동기화
+                        state.time = state.trajectory.totalTime;
+                        state.current = physicsModel.sampleAtTime(state.trajectory, state.time);
+                        this.updateTimeSliderUI(state.time, true);
+                        this.updateRealtimePanel(true);
+                        chartManager.draw();
+
+                        if (!state.hasRecordedRun && state.experiments.length < MAX_EXPERIMENTS) {
+                            experimentManager.saveCurrent(true);
+                            state.hasRecordedRun = true;
+                        }
+
+                        state.status = 'settling';
+                        state.settleElapsed = 0;
+                        this.setPlayButtonMode('ended');
+                        this.setStatusBadge(state.trajectory.released ? '착지 완료' : '감쇠 정지', 'slate');
+                    }
+                    animId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+                    return;
+                }
+
+                if (state.status === 'settling') {
+                    const settleDur = prefersReducedMotion() ? 0.05 : 0.42;
+                    state.settleElapsed += rawDt;
+                    const p = clamp(state.settleElapsed / settleDur, 0, 1);
+                    const bounce = Math.sin(p * Math.PI * 2.5) * Math.exp(-p * 5);
+                    state.dollSquash = 1 - 0.14 * bounce;
+                    state.springVisualOffset = state.trajectory.released ? -0.018 * bounce : state.current.x;
+                    state.trail.forEach(tr => { tr.alpha = Math.max(0, tr.alpha - rawDt * 4); });
+
+                    renderer.updateCamera(rawDt, false);
+                    renderer.draw();
+
+                    if (p >= 1) {
+                        state.status = 'ended';
+                        state.dollSquash = 1;
+                        state.springVisualOffset = 0;
+                        state.trail = [];
+                        this.setControlsLocked(false);
+                        renderer.draw();
+                        animId = null;
+                        return;
+                    }
+                    animId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+                }
+            },
+
+            getConclusionText() {
+                const b1 = (document.getElementById('conc-blank-1').value || '______').trim();
+                const b2 = (document.getElementById('conc-blank-2').value || '______').trim();
+                return `인형의 질량과 압축 거리가 같다면, 용수철 상수 k가 ${b1} 용수철을 사용해야 한다. 그 이유는 ${b2} 때문이다.`;
+            },
+
+            updateConclusionPreview() {
+                const el = document.getElementById('conc-preview');
+                if (el) el.textContent = `복사될 문장: “${this.getConclusionText()}”`;
+            },
+
+            copyConclusion() {
+                const text = this.getConclusionText();
+                // iFrame 호환 안전 클립보드 복사 (document.execCommand)
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.left = '-9999px';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    const ok = document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    if (ok) showToast('최종 결론을 클립보드에 복사했습니다.', 'success');
+                    else showToast('복사에 실패했습니다. 문장을 직접 선택해 복사해 주세요.', 'error');
+                } catch (err) {
+                    console.warn('Copy failed:', err);
+                    showToast('복사 권한이 제한되었습니다. 직접 선택해 복사해 주세요.', 'error');
+                }
+            }
+        };
+
+        /* =====================================================================
+           앱 초기화 (DOM 로드 및 외부 스크립트 로드 완료 시 안전하게 실행)
+           ===================================================================== */
+        function boot() {
+            try {
+                renderer.init();
+                chartManager.init();
+                uiController.init();
+            } catch (err) {
+                console.error('Initialization failed:', err);
+                const banner = document.getElementById('global-error-banner');
+                if (banner) {
+                    banner.textContent = `초기화 중 오류가 발생했습니다: ${err.message}`;
+                    banner.classList.remove('hidden');
+                }
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', boot);
+        } else {
+            boot();
+        }
+
+        // KaTeX 지연 로드 대비 window load 시 재렌더링
+        window.addEventListener('load', () => {
+            katexManager.renderAll(document, true);
+            renderer.resize();
+            renderer.draw();
+            chartManager.resize();
+            chartManager.draw();
+        });
+    })();
+    </script>
+</body>
+</html>
